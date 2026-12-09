@@ -5,17 +5,27 @@ import time
 from .. import tools
 from ..providers import openrouter as orr
 
+try:
+    from .. import memorydb
+except Exception:
+    memorydb = None
+
 TOOL_RE = re.compile(r"<tool>(.*?)</tool>", re.S)
 ALT_RE = re.compile(r"<function=(\w+)>(.*?)(?:</function>|\Z)", re.S)
 PARAM_RE = re.compile(r"<parameter=(\w+)>\s*(.*?)\s*(?:</parameter>|(?=<parameter=)|\Z)", re.S)
 
+LANG_RULE = (
+    "LANGUAGE: reply in the language of the user's latest message (Bengali message -> Bengali "
+    "answer, English -> English, any other language -> that language). If the user asks for a "
+    "specific language, use that language for ALL later answers, whatever language they write in, "
+    "until they ask for another. Keep tool calls, shell commands and code in English. "
+    "If the language is unclear, use %s."
+)
 LANG_RULES = {
-    "en": "Reply in English unless the user asks otherwise.",
-    "bn": (
-        "Always reply in Bengali (Bangla script) unless the user asks "
-        "otherwise. Keep tool calls, shell commands and code in English."
-    ),
+    "en": LANG_RULE % "English",
+    "bn": LANG_RULE % "Bengali",
 }
+
 
 CLAIM_RE = re.compile(
     r"\bI(?:'ve| have)?\s+(?:just\s+)?(?:created|saved|sent|deleted|removed|installed|uploaded|written|wrote|"
@@ -50,8 +60,11 @@ def build_system_prompt(language="en"):
         "Use one tool call per reply. Prefer short, safe commands.\n"
         "Your memory of the conversation is automatic: the earlier messages "
         "are always shown to you, and they are saved to disk for you. "
-        "NEVER run commands or tools to save or recall memory; just answer "
-        "from the messages you can see. "
+        "Long-term memory: facts about the user and related old talk may be shown to you "
+        "below under WHAT YOU KNOW; use them to understand the user. When you learn a "
+        "lasting fact or preference (name, work, projects, likes, how they want answers), "
+        "save it once with the memory tool (action remember). Never save passwords or keys. "
+        "Do not use tools for ordinary recall of the visible conversation. "
         "Only use tools for real tasks on the phone (files, commands). "
         "Never claim you ran a command unless you used a tool.\n"
         "IDENTITY: you are AVA, an autonomous AI agent made by AlaminXLabs. "
@@ -110,7 +123,8 @@ def _is_real_user_msg(m):
 class Agent:
     def __init__(self, api_key, model, approver=None, on_event=None,
                  max_steps=8, max_history=40, cwd=None, history=None,
-                 language="en", on_change=None, chat_fn=None, sleep=time.sleep):
+                 language="en", on_change=None, chat_fn=None, sleep=time.sleep,
+                 memory_who="owner", source="chat"):
         self.api_key = api_key
         self.model = model
         self.approver = approver
@@ -124,6 +138,7 @@ class Agent:
         self.sleep = sleep
         self.system_prompt = build_system_prompt(language)
         self.history = list(history) if history else []
+        self.memory_who, self.source, self._mem_ctx = memory_who, source, ""
 
     def set_language(self, language):
         self.language = language
@@ -163,7 +178,8 @@ class Agent:
         recent = self.history[-self.max_history:]
         while recent and not _is_real_user_msg(recent[0]):
             recent = recent[1:]
-        return [{"role": "system", "content": self.system_prompt}] + recent
+        system = self.system_prompt + ("\n\n" + self._mem_ctx if self._mem_ctx else "")
+        return [{"role": "system", "content": system}] + recent
 
     def _call_tool(self, name, args):
         mod = tools.REGISTRY.get(name)
@@ -233,7 +249,21 @@ class Agent:
                                  "content": "TOOL RESULT:\n" + result + note})
         return "(stopped: safety limit of %d steps reached)" % MAX_TOTAL_STEPS
 
+    def _remember_turn(self, role, text):
+        if memorydb:
+            try:
+                memorydb.log(self.source, self.memory_who, role, text)
+            except Exception:
+                pass
+
     def say(self, text):
+        self._mem_ctx = ""
+        if memorydb:
+            try:
+                self._mem_ctx = memorydb.context_for(text, self.memory_who)
+            except Exception:
+                self._mem_ctx = ""
+        self._remember_turn("user", text)
         self.history.append({"role": "user", "content": text})
         start = len(self.history) - 1
         try:
@@ -246,6 +276,7 @@ class Agent:
             self._emit("stopped by you")
             return "(stopped)"
         self._changed()
+        self._remember_turn("assistant", result)
         return result
 
     def clear(self):
