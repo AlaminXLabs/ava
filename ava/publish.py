@@ -1,0 +1,120 @@
+import re
+import time
+from pathlib import Path
+
+from . import config
+from .providers import github as gh
+
+ROOT = Path(__file__).resolve().parent.parent
+SKIP_DIRS = {".git", "__pycache__", "node_modules", ".ava", "venv", ".venv", "dist", "build"}
+SKIP_NAMES = {"history.json", "config.json", ".env"}
+SKIP_SUFFIX = (".pyc", ".tmp", ".log")
+MAX_BYTES = 300000
+SECRET_RES = [
+    re.compile(r"sk-or-v1-[A-Za-z0-9]{20,}"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+]
+
+
+def collect(root=ROOT):
+    files = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root)
+        skip_dir = any(
+            part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]
+        )
+        if skip_dir or p.name in SKIP_NAMES or p.name.endswith(SKIP_SUFFIX):
+            continue
+        if p.stat().st_size > MAX_BYTES:
+            continue
+        try:
+            text = p.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        files.append((rel.as_posix(), text))
+    return files
+
+
+def find_secrets(files, cfg):
+    exact = [s for s in (cfg["github"]["token"], cfg["openrouter"]["api_key"]) if s]
+    bad = []
+    for rel, text in files:
+        if any(s in text for s in exact) or any(r.search(text) for r in SECRET_RES):
+            bad.append(rel)
+    return bad
+
+
+def _upload(token, repo, rel, text):
+    msg = "Update %s via AVA" % rel
+    try:
+        gh.put_file(token, repo, rel, text, msg)
+    except gh.GitHubError as e:
+        if "409" not in str(e):
+            raise
+        time.sleep(1.5)
+        gh.put_file(token, repo, rel, text, msg)
+
+
+def publish(cfg, name="ava", on_progress=None):
+    token = cfg["github"]["token"]
+    user = cfg["github"]["user"]
+    if not token:
+        return "ERROR: no GitHub token. Run: ava github"
+    if not (ROOT / "pyproject.toml").exists():
+        return "ERROR: run from the AVA source folder (pyproject.toml missing)"
+    files = collect()
+    bad = find_secrets(files, cfg)
+    if bad:
+        return "ABORTED: possible secrets in: %s. Nothing uploaded." % ", ".join(bad)
+    repo = user + "/" + name
+    created = False
+    try:
+        info = gh._request(token, "GET", "/repos/" + repo)
+        if info.get("private"):
+            return "ABORTED: repo %s exists but is private. Nothing uploaded." % repo
+    except gh.GitHubError as e:
+        if "HTTP 404" not in str(e):
+            raise
+        gh.create_repo(
+            token, name, False,
+            "AVA - Autonomous AI Agent by AlaminXLabs (Think, Plan, Execute, Evolve)",
+        )
+        created = True
+        time.sleep(2)
+    done = 0
+    for rel, text in files:
+        _upload(token, repo, rel, text)
+        done += 1
+        if on_progress:
+            on_progress("%d/%d %s" % (done, len(files), rel))
+    return "published %d files%s: https://github.com/%s" % (
+        done, " (new repo)" if created else "", repo)
+
+
+def cmd_publish(args):
+    cfg = config.load()
+    name = args[0] if args else "ava"
+    if not cfg["github"]["token"]:
+        print("Run first: ava github")
+        return 1
+    files = collect()
+    print("Will upload %d files to PUBLIC repo %s/%s:" % (
+        len(files), cfg["github"]["user"], name))
+    for rel, _ in files:
+        print("  " + rel)
+    bad = find_secrets(files, cfg)
+    if bad:
+        print("ABORTED: possible secrets in:", ", ".join(bad))
+        return 1
+    if input("\nType 'yes' to publish publicly: ").strip().lower() != "yes":
+        print("Cancelled.")
+        return 0
+    try:
+        print(publish(cfg, name, on_progress=print))
+    except gh.GitHubError as e:
+        print("Error:", e)
+        return 1
+    return 0
