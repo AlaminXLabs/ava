@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ava-agent"
+version = "0.10.0"
+description = "AVA - Autonomous AI Agent by AlaminXLabs (Think, Plan, Execute, Evolve)"
+requires-python = ">=3.8"
+license = {text = "All rights reserved - see LICENSE"}
+
+[project.scripts]
+ava = "ava.cli:main"
+ava-run = "ava.runall:main"
+ava-cron = "ava.cron_cmd:main"
+ava-model = "ava.modelcmd:main"
+ava-discord = "ava.discord_bot:main"
+ava-keys = "ava.keycmd:main"
+ava-doctor = "ava.doctor:main"
+
+[tool.setuptools.packages.find]
+include = ["ava*"]
