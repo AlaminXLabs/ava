@@ -1,0 +1,114 @@
+"""ava-run: one command that runs every service you have set up."""
+import os
+import subprocess
+import sys
+import threading
+import time
+
+from . import config, discord_api
+from .cronlib import HOME
+
+LOGDIR = HOME / "logs"
+PY = sys.executable
+
+
+def services():
+    """name -> (command, is_configured). Only configured ones are started."""
+    cfg = config.load()
+    return {
+        "cron": ([PY, "-m", "ava.cron_cmd", "run"], True),
+        "telegram": ([PY, "-m", "ava", "telegram", "run"],
+                     bool(cfg.get("telegram", {}).get("token"))),
+        "discord": ([PY, "-m", "ava.discord_bot", "run"],
+                    bool(discord_api.load().get("token"))),
+    }
+
+
+class Service(object):
+    def __init__(self, name, cmd):
+        self.name, self.cmd = name, cmd
+        self.proc = None
+        self.started = 0.0
+        self.delay = 5
+        self.next_try = 0.0
+
+    def _pump(self, proc):
+        LOGDIR.mkdir(parents=True, exist_ok=True)
+        with open(str(LOGDIR / (self.name + ".log")), "a") as log:
+            for line in proc.stdout:
+                text = line.rstrip()
+                print("[%s] %s" % (self.name, text), flush=True)
+                log.write(text + "\n")
+                log.flush()
+
+    def start(self):
+        self.proc = subprocess.Popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, universal_newlines=True,
+                                     env=dict(os.environ, PYTHONUNBUFFERED="1"))
+        self.started = time.time()
+        threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
+        print("== started %s ==" % self.name, flush=True)
+
+    def check(self):
+        """Restart after a crash, waiting longer each time it fails quickly."""
+        if self.proc is None or self.proc.poll() is None:
+            return
+        if self.next_try == 0.0:
+            ran = time.time() - self.started
+            self.delay = 5 if ran > 60 else min(self.delay * 2, 120)
+            self.next_try = time.time() + self.delay
+            print("!! %s stopped (code %s). Restarting in %ds" % (self.name, self.proc.returncode, self.delay), flush=True)
+        elif time.time() >= self.next_try:
+            self.next_try = 0.0
+            self.start()
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def run(table_fn=services, tick=3, rescan=30, max_seconds=None):
+    running = {}
+    last_scan = 0.0
+    t0 = time.time()
+    print("AVA is running. Press Ctrl+C to stop everything.")
+    try:
+        while max_seconds is None or time.time() - t0 < max_seconds:
+            if time.time() - last_scan >= rescan:
+                last_scan = time.time()
+                for name, (cmd, ok) in table_fn().items():
+                    if ok and name not in running:
+                        running[name] = Service(name, cmd)
+                        running[name].start()
+                    elif not ok and name in running:
+                        running.pop(name).stop()
+                        print("== stopped %s (no longer set up) ==" % name, flush=True)
+            for s in running.values():
+                s.check()
+            time.sleep(tick)
+    except KeyboardInterrupt:
+        pass
+    for s in running.values():
+        s.stop()
+    print("\nAll services stopped.")
+    return 0
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    if a[:1] == ["list"]:
+        for name, (cmd, ok) in services().items():
+            print("%-9s %s" % (name, "will run" if ok else "not set up (skipped)"))
+        return 0
+    if a:
+        print("ava-run        run everything that is set up\nava-run list   show what would run")
+        return 1
+    return run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
