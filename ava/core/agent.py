@@ -9,6 +9,10 @@ try:
     from .. import memorydb
 except Exception:
     memorydb = None
+try:
+    from .. import evolve
+except Exception:
+    evolve = None
 
 TOOL_RE = re.compile(r"<tool>(.*?)</tool>", re.S)
 ALT_RE = re.compile(r"<function=(\w+)>(.*?)(?:</function>|\Z)", re.S)
@@ -139,6 +143,7 @@ class Agent:
         self.system_prompt = build_system_prompt(language)
         self.history = list(history) if history else []
         self.memory_who, self.source, self._mem_ctx = memory_who, source, ""
+        self._turn_log, self._turn_task = [], ""
 
     def set_language(self, language):
         self.language = language
@@ -228,6 +233,7 @@ class Agent:
                 shown = mod.summarize(args) if mod else str(args)
                 self._emit("-> %s: %s" % (name, shown))
                 result = self._call_tool(name, args)
+                self._turn_log.append((name, json.dumps(args, default=str, ensure_ascii=False)[:120], result))
                 self._emit(_preview(result))
                 key = (name, json.dumps(args, sort_keys=True, default=str))
                 repeats = repeats + 1 if key == last_call else 1
@@ -257,6 +263,7 @@ class Agent:
                 pass
 
     def say(self, text):
+        self._turn_log, self._turn_task = [], text
         self._mem_ctx = ""
         if memorydb:
             try:
@@ -275,6 +282,8 @@ class Agent:
             del self.history[start:]
             self._emit("stopped by you")
             return "(stopped)"
+        if evolve:
+            result = evolve.after_task(self, result)
         self._changed()
         self._remember_turn("assistant", result)
         return result
