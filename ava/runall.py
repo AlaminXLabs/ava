@@ -1,5 +1,6 @@
 """ava-run: one command that runs every service you have set up."""
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -22,6 +23,17 @@ def services():
         "discord": ([PY, "-m", "ava.discord_bot", "run"],
                     bool(discord_api.load().get("token"))),
     }
+
+
+def online():
+    """True when the internet is reachable (a quick connection test)."""
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53), ("9.9.9.9", 443)):
+        try:
+            socket.create_connection((host, port), timeout=3).close()
+            return True
+        except OSError:
+            continue
+    return False
 
 
 class Service(object):
@@ -71,9 +83,10 @@ class Service(object):
                 self.proc.kill()
 
 
-def run(table_fn=services, tick=3, rescan=30, max_seconds=None):
+def run(table_fn=services, tick=3, rescan=30, max_seconds=None, net_fn=online, net_every=10):
     running = {}
-    last_scan = 0.0
+    last_scan = last_net = 0.0
+    net = None
     t0 = time.time()
     print("AVA is running. Press Ctrl+C to stop everything.")
     try:
@@ -87,6 +100,18 @@ def run(table_fn=services, tick=3, rescan=30, max_seconds=None):
                     elif not ok and name in running:
                         running.pop(name).stop()
                         print("== stopped %s (no longer set up) ==" % name, flush=True)
+            if time.time() - last_net >= net_every:
+                last_net = time.time()
+                now_net = net_fn()
+                if net is not None and now_net != net:
+                    if now_net:
+                        print("== internet is back: restarting anything that stopped ==", flush=True)
+                        for s in running.values():
+                            if s.proc is not None and s.proc.poll() is not None:
+                                s.delay, s.next_try = 5, time.time()
+                    else:
+                        print("== internet is down: waiting, services keep retrying ==", flush=True)
+                net = now_net
             for s in running.values():
                 s.check()
             time.sleep(tick)
