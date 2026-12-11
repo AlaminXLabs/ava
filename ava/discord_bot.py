@@ -61,6 +61,8 @@ def setup():
     cfg = D.load()
     cfg.update({"token": token, "owner_id": owner, "dm_channel": dm})
     D.save(cfg)
+    from . import grants as _g
+    _g.setup_prompt("discord")
     print("Saved. Start with: ava-discord run")
     return 0
 
@@ -90,7 +92,8 @@ def _mk_approver(cfg, state):
                 return ans in ("yes", "y", "always")
         D.send(cfg["token"], cfg["dm_channel"], "No reply, cancelled.")
         return False
-    return approver
+    from . import grants as _g
+    return _g.wrap("discord", approver)
 
 
 def _owner_task(cfg, text, agent_box):
