@@ -19,7 +19,9 @@ DESCRIPTION = (
 )
 CK = HOME / "checkpoints"
 INDEX = CK / "index.json"
-SECRET_FILES = {"env", "config.json", "discord.json"}
+SECRET_FILES = {"env", "config.json", "discord.json", "email.json", "whatsapp"}
+STARTUP = (".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc",
+           ".zprofile", ".zshenv", ".termux", ".local", ".config")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".cache"}
 MAX_BYTES = 1000000
 KEEP = 300
@@ -46,6 +48,22 @@ def _protected(p):
     return any(p == home + os.sep + d or p.startswith(home + os.sep + d + os.sep) for d in (".ssh", ".gnupg"))
 
 
+def _inside(p, root):
+    root = os.path.realpath(root)
+    return p == root or p.startswith(root + os.sep)
+
+
+def _sensitive(p):
+    """Places where a written file can later run as code or change AVA itself."""
+    pkg = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    top = os.path.dirname(pkg)
+    roots = [str(HOME), pkg]
+    if os.path.isfile(os.path.join(top, "pyproject.toml")):
+        roots.append(top)
+    roots += [os.path.join(str(Path.home()), n) for n in STARTUP]
+    return any(_inside(p, r) for r in roots)
+
+
 def check(args):
     action = _s(args, "action")
     if action in ("checkpoints",):
@@ -53,12 +71,17 @@ def check(args):
     if action not in ("list", "read", "write", "patch", "search", "restore"):
         return "deny", "unknown files action"
     if action == "restore":
-        return "safe", "restores a backup"
-    p = _path(_s(args, "path") or ".", os.getcwd())
+        row = next((r for r in _index() if r["id"] == _s(args, "id")), None)
+        if row and _sensitive(os.path.realpath(row["path"])):
+            return "danger", "restores AVA or startup file " + row["path"]
+        return "ask", "restores a backup"
+    p = _path(_s(args, "path") or ".", None)
     if _protected(p):
         return "deny", "this file holds secret keys and is never shown or changed"
     if action in ("list", "read", "search"):
         return "safe", "reads files"
+    if _sensitive(p):
+        return "danger", "changes AVA itself or a startup file"
     home = os.path.realpath(str(Path.home()))
     if p.startswith(home + os.sep):
         return "safe", "edits a file in your home folder (a backup is kept)"
@@ -121,6 +144,8 @@ def run(args, cwd=None):
                 os.remove(row["path"])
             return "removed %s (it did not exist before)" % row["path"]
         p = _path(_s(args, "path") or ".", cwd)
+        if _protected(p):
+            return "ERROR: this file holds secret keys and is never shown or changed"
         if action == "list":
             names = sorted(os.listdir(p))[:200]
             return "\n".join(n + ("/" if os.path.isdir(os.path.join(p, n)) else "  %d bytes" % os.path.getsize(os.path.join(p, n))) for n in names) or "(empty)"
