@@ -223,7 +223,7 @@ def _news(query, limit):
     return rows
 
 
-NEWS_WORDS = ("news", "headline", "breaking", "খবর", "সংবাদ", "নিউজ", "আজকের", "সর্বশেষ", "latest")
+NEWS_WORDS = ("news", "headline", "breaking", "খবর", "সংবাদ", "নিউজ", "আজকের", "সর্বশেষ")
 _down = {}
 
 
