@@ -109,6 +109,13 @@ def parse_tool_call(reply):
     if m:
         args = {k: v for k, v in PARAM_RE.findall(m.group(2))}
         return m.group(1), args, None
+    # some models write <memory>{...}</memory> instead of <tool>{...}</tool>
+    m = re.fullmatch(r"\s*<([A-Za-z_]\w*)>\s*(\{.*\})\s*</\1>\s*", reply, re.S)
+    if m and m.group(1) in tools.REGISTRY:
+        try:
+            return m.group(1), json.loads(m.group(2)), None
+        except ValueError:
+            return None, None, "bad"
     return None, None, None
 
 
