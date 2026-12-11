@@ -65,3 +65,17 @@ Later: autonex run (all services in one command), multi-agent, add features via 
 13. WhatsApp, Discord, Slack, Email
 14. Image generation (any capable model explains, agent executes)
 Later: autonex run (all services in one command), multi-agent, add features via chat, one-command install, web research, MCP, scheduler, voice
+
+## AVA upgrade (Hermes + OpenClaw ideas) - started 2026-12-12
+Rules: one phase at a time, test before next, never touch ~/.ava data,
+never change provider/model/keys, no code copied from upstream.
+Baseline before changes: 24 tests OK; ava-doctor 13 pass, 4 FAIL, 1 skip
+(OpenRouter free limit x3, provider "openrouter" model field holds its key).
+Backups: ~/ava-source-backup-20261212-0504.tar.gz, ~/ava-data-backup-20261212-0502.tar.gz
+
+### Phase 0 - audit: DONE
+### Phase 1 - unified core: DONE (42 tests OK)
+- ava/core/interfaces.py: ToolSpec, ToolResult, list_specs, run_tool (additive)
+- ava/core/settings.py: read-only config view, defaults, secret masking, check()
+- tests/test_core_interfaces.py, test_core_settings.py, test_cli_regression.py
+### Phase 2 - skills engine: TODO
