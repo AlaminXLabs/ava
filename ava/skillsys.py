@@ -134,7 +134,14 @@ def cmd_remove_file(name, rel):
 def cmd_delete(kind, name):
     from .tools import skills, maketool
     if kind == "skill":
-        return _result(skills.run({"action": "delete", "name": name}))
+        out = skills.run({"action": "delete", "name": name})
+        if not out.startswith("ERROR"):
+            try:
+                from . import skill_learning
+                skill_learning.forget_meta(name)
+            except Exception:
+                pass
+        return _result(out)
     return _result(maketool.run({"action": "delete", "name": name}))
 
 
@@ -420,6 +427,9 @@ USAGE = (
     "ava-skills check                        validate every skill and tool\n"
     "ava-skills add-tool <name>              create a tool (python code from stdin)\n"
     "ava-skills test-tool <name> ['{json}'] [expect]\n"
+    "ava-skills pending|approve|reject <name>   review skills AVA proposes (nothing is active until you approve)\n"
+    "ava-skills info|enable|disable <name>   version, source, risk, test results; hide a skill without deleting it\n"
+    "ava-skills approval on|off|status      require your OK for learned skills (default ON)\n"
     "ava-skills test                         full end-to-end test\n"
     "In chat:  /skill-name your task         loads that skill first (up to 5, like /a /b task)"
 )
@@ -462,6 +472,9 @@ def main(argv=None):
         return cmd_add_tool(a[1])
     if c == "test-tool" and len(a) >= 2:
         return cmd_test_tool(a[1], a[2] if len(a) > 2 else "", a[3] if len(a) > 3 else "")
+    if c in ("pending", "approve", "reject", "info", "enable", "disable", "approval"):
+        from . import skill_learning
+        return skill_learning.main(a)
     print(USAGE)
     return 1
 
