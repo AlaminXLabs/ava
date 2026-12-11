@@ -36,7 +36,10 @@ def run(args, cwd=None):
             return "\n".join("%d: %s" % (i, t) for i, _, t in rows) or "(no saved facts)"
         if action == "search":
             rows = memorydb.recall(text, limit=8, skip_recent=False)
-            return "\n".join("[%s %s] %s" % (ts[:10], role, t[:200]) for ts, role, t in rows) or "(nothing found)"
+            from .. import experience
+            found = [experience.show(r) for r in experience.search(text)]
+            found += ["[%s %s] %s" % (ts[:10], role, t[:200]) for ts, role, t in rows]
+            return "\n".join(found) or "(nothing found)"
         if action == "forget":
             return "forgot" if memorydb.forget(args.get("id")) else "ERROR: no such id"
     except (ValueError, TypeError) as e:

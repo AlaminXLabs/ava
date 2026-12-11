@@ -137,6 +137,11 @@ def main(argv=None):
     elif len(a) >= 2 and a[0] == "search":
         for ts, role, t in recall(" ".join(a[1:]), skip_recent=False, limit=10):
             print("[%s %s] %s" % (ts, role, t[:200].replace("\n", " ")))
+    elif a[:1] == ["work"]:
+        from . import experience
+        words = " ".join(a[1:])
+        found = experience.search(words, limit=10) if words else experience.rows(limit=10)
+        print("\n".join(experience.show(r) for r in found) or "(no saved work yet)")
     elif a[:1] == ["stats"]:
         print(stats())
     else:
