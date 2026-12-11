@@ -71,22 +71,7 @@ def _check_tools():
 def _check_skills():
     ok, bad = 0, []
     for name in skills.names():
-        try:
-            text = (skills.DIR / (name + ".md")).read_text()
-            problem = ""
-            if not text.strip():
-                problem = "empty"
-            elif len(text) > 6001:
-                problem = "too long"
-            elif skills.SECRET.search(text):
-                problem = "contains a key"
-            for code in BLOCK.findall(text):
-                p = subprocess.run(["sh", "-n"], input=code, capture_output=True,
-                                   text=True, timeout=10)
-                if p.returncode:
-                    problem = "shell syntax error: " + p.stderr.strip()[:150]
-        except (OSError, UnicodeError, subprocess.TimeoutExpired) as e:
-            problem = str(e)[:150]
+        problem = skills.problems(name)
         if problem:
             bad.append("skill %s: %s" % (name, problem))
         else:

@@ -119,8 +119,9 @@ REGISTRY = Registry()
 
 def describe():
     REGISTRY.refresh()
-    text = "\n".join("- %s: %s" % (n, m.DESCRIPTION) for n, m in REGISTRY.items())
-    saved = skills.names() if skills else []
-    if saved:
-        text += "\n\nSaved skills (read one with the skills tool): " + ", ".join(saved)
+    from .. import toolsets
+    text = "\n".join("- %s: %s" % (n, m.DESCRIPTION) for n, m in REGISTRY.items()
+                     if toolsets.usable(n, m)[0])
+    if skills:
+        text += skills.prompt_block()
     return text

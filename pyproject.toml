@@ -20,6 +20,7 @@ ava-doctor = "ava.doctor:main"
 ava-memory = "ava.memorydb:main"
 ava-evolve = "ava.evolvecmd:main"
 ava-skills = "ava.skillsys:main"
+ava-tools = "ava.toolsets:main"
 ava-autostart = "ava.autostart:main"
 ava-update = "ava.autostart:update_main"
 

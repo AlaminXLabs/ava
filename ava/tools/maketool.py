@@ -9,6 +9,8 @@ DESCRIPTION = (
     'The code is a Python module that defines: NAME = "<same name>"; '
     'DESCRIPTION = "what it does and its args"; def run(args, cwd=None): ... return a string. '
     'Optional: def check(args): return ("safe"|"ask"|"danger", "reason"). '
+    'Optional: TOOLSET = "<group>", REQUIRES_ENV = ["ENV_VAR"], def available(): return True/False '
+    '(the tool is hidden from you while an env var is missing or available() is False). '
     'Use only the Python standard library unless a package is already installed. '
     'The user must approve creation. The new tool can be used right away.'
 )

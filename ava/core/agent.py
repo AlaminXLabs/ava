@@ -190,6 +190,10 @@ class Agent:
         mod = tools.REGISTRY.get(name)
         if mod is None:
             return "ERROR: unknown tool '%s'" % name
+        from .. import toolsets
+        usable, why = toolsets.usable(name, mod)
+        if not usable:
+            return "ERROR: tool '%s' is not available: %s" % (name, why)
         level, reason = mod.check(args)
         if level == "deny":
             return "DENIED: " + reason
@@ -272,7 +276,7 @@ class Agent:
                 self._mem_ctx = ""
         try:
             from .. import skillsys
-            extra = skillsys.context_for(text)
+            text, extra = skillsys.expand_slash(text)
             if extra:
                 self._mem_ctx = (self._mem_ctx + "\n\n" + extra).strip()
         except Exception:

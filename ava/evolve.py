@@ -1,20 +1,25 @@
-"""Self-improvement: learn from tasks that failed first and then worked."""
+"""Self-improvement, Hermes-style: after a task AVA saves what it learned as a skill.
+It learns after (a) a task that needed 5 or more tool calls, or (b) a task that hit errors
+and then worked. Skills are saved in ~/.ava/skills/<name>/SKILL.md and listed in the next prompt."""
 import json
 import re
 import time
 
 from .cronlib import HOME
-from .tools import selftest, skills
+from .tools import skills
 
 LOG = HOME / "lessons.jsonl"
+MIN_STEPS = 5
 # turns that read outside content are not learned from (prompt injection risk)
 UNTRUSTED = {"web", "github", "telegram", "discord"}
+HOUSEKEEPING = {"skills"}
 
 ASK = (
-    "You just finished a task in which some steps failed. Write one short reusable skill "
-    "so next time it works on the first try. Use only what the log proves. No keys, "
-    "passwords or personal data. Reply with exactly:\n"
-    "NAME: short-slug\n<one line title>\n<numbered steps, exact commands, pitfalls>\n"
+    "You just finished a task. Write ONE short reusable skill so next time it works on the first try. "
+    "Use only what the log proves. No keys, passwords or personal data. Reply with exactly:\n"
+    "NAME: short-slug\nDESCRIPTION: what it is for, at most 60 characters\n"
+    "## When to Use\n<one or two lines>\n## Procedure\n<numbered steps with exact commands>\n"
+    "## Pitfalls\n<what failed and why>\n## Verification\n<how to check it worked>\n"
     "If an existing skill fits, reuse its name and include its still-correct steps. "
     "If there is nothing worth saving, reply only: SKIP"
 )
@@ -26,12 +31,22 @@ def failed(result):
     return result.startswith("exit=") and not result.startswith("exit=0")
 
 
+def _skill_written(log):
+    return any(n == "skills" and not failed(r) and
+               any('"action": "%s"' % w in a for w in ("create", "patch", "edit", "save", "write_file"))
+               for n, a, r in log)
+
+
 def worth_learning(log, answer):
-    if not log or answer.startswith(("(stopped", "[WARNING", "[\u09b8\u09a4\u09b0")):
+    if not log or answer.startswith(("(stopped", "[WARNING", "[সতর")):
         return False
     if any(name in UNTRUSTED for name, _, _ in log):
         return False
-    return any(failed(r) for _, _, r in log[:-1]) and not failed(log[-1][2])
+    if failed(log[-1][2]) or _skill_written(log):
+        return False  # unfinished, or the model already saved a skill itself
+    real = [x for x in log if x[0] not in HOUSEKEEPING]
+    had_errors = any(failed(r) for _, _, r in log[:-1])
+    return had_errors or len(real) >= MIN_STEPS
 
 
 def _record(entry):
@@ -50,19 +65,23 @@ def save_skill(text):
     if not name.startswith("auto-"):
         name = "auto-" + name  # never overwrite hand-made skills
     name = name[:40]
-    path = skills.DIR / (name + ".md")
-    old = path.read_text() if path.is_file() else None
-    out = skills.run({"action": "save", "name": name, "content": m.group(2)})
-    if out.startswith("ERROR"):
+    rest = m.group(2).strip()
+    d = re.match(r"DESCRIPTION:[ \t]*([^\n]+)\n?(.*)", rest, re.S)
+    if d:
+        desc, body = d.group(1).strip(), d.group(2).strip()
+    else:
+        lines = rest.splitlines()
+        desc, body = lines[0].strip("# ").strip(), rest
+    if not body:
         return None
-    if any(b.startswith("skill %s:" % name) for b in selftest._check_skills()[1]):
-        if old is None:
-            path.unlink()
-        else:
-            path.write_text(old)
+    content = skills.make_content(name, desc, body, "auto")
+    had, prev = skills.path(name) is not None, skills.prev_version(name)
+    ok, _ = skills.write(name, content, "auto", "upsert")
+    if not ok:
         return None
-    if old is not None:
-        (skills.DIR / (name + ".bak")).write_text(old)
+    if skills.problems(name):
+        skills.rollback(name, had, prev)
+        return None
     return name
 
 
