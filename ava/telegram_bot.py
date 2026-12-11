@@ -98,6 +98,8 @@ def _setup():
                                 "AVA connected. Send me a task. /clear resets memory.")
             except tg.TelegramError:
                 pass
+            from . import grants as _g
+            _g.setup_prompt("telegram")
             print("Saved. Start the bot with: ava telegram run")
             return 0
     print("No message received. Run again: ava telegram setup")
@@ -125,7 +127,8 @@ def _approver(token, chat_id, uid, state):
                 return m["text"].strip().lower() in ("yes", "y")
         tg.send_message(token, chat_id, "No reply, cancelled.")
         return False
-    return approver
+    from . import grants as _g
+    return _g.wrap("telegram", approver)
 
 
 def _event(token, chat_id, msg):
