@@ -1,7 +1,7 @@
 import getpass
 import sys
 
-from . import config
+from . import config, email_config
 from .banner import banner
 from .core.agent import Agent
 from .provider_cmd import addkey_from_text, cmd_provider
@@ -250,7 +250,7 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help", "help"):
         print('ava setup [--reset] | chat | ask "question" | github [--reset|--remove]')
-        print('     lang bn|en | forget | models | status | provider | telegram | publish [name]')
+        print('     lang bn|en | forget | models | status | provider | telegram | email setup|status|remove | publish [name]')
         return 0
     if a[0] == "run":
         if len(a) > 1:
@@ -267,6 +267,20 @@ def main():
         return cmd_publish(a[1:])
     if a[0] == "telegram":
         return cmd_telegram(a[1:])
+    if a[0] == "email":
+        if len(a) == 1 or a[1] in ("help", "--help"):
+            print("Usage: ava email setup|status|test|remove")
+            return 0
+        if a[1] == "setup":
+            return email_config.setup()
+        if a[1] == "status":
+            return email_config.status()
+        if a[1] == "test":
+            return email_config.test_connection()
+        if a[1] == "remove":
+            return email_config.remove()
+        print("Usage: ava email setup|status|test|remove")
+        return 1
     if a[0] == "provider":
         return cmd_provider(a[1:])
     if a[0] == "chat":
