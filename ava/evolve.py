@@ -56,8 +56,8 @@ def _record(entry):
     LOG.write_text("\n".join(old) + "\n")
 
 
-def save_skill(text):
-    """Save a model-written skill. Returns the skill name, or None if rejected."""
+def parse_skill(text):
+    """Model reply -> (name, content), or None. Writes nothing."""
     m = re.match(r"\s*NAME:\s*([A-Za-z0-9_-]+)\s*\n(.+)", text, re.S)
     if not m:
         return None
@@ -74,7 +74,15 @@ def save_skill(text):
         desc, body = lines[0].strip("# ").strip(), rest
     if not body:
         return None
-    content = skills.make_content(name, desc, body, "auto")
+    return name, skills.make_content(name, desc, body, "auto")
+
+
+def save_skill(text):
+    """Save a model-written skill directly. Returns the skill name, or None if rejected."""
+    parsed = parse_skill(text)
+    if not parsed:
+        return None
+    name, content = parsed
     had, prev = skills.path(name) is not None, skills.prev_version(name)
     ok, _ = skills.write(name, content, "auto", "upsert")
     if not ok:
@@ -98,6 +106,16 @@ def after_task(agent, answer):
             {"role": "user", "content": "Task: %s\nExisting skills: %s\nLog:\n%s"
                 % (agent._turn_task[:500], have, steps)},
         ])
+        from . import skill_learning
+        if skill_learning.approval_required():
+            name, msg = skill_learning.stage_reply(parse_skill(reply), agent._turn_task)
+            _record({"time": time.strftime("%Y-%m-%d %H:%M"), "task": agent._turn_task[:200],
+                     "skill": None, "proposed": name})
+            if name:
+                agent._emit("learned: proposed skill %s (waiting for your OK: ava-skills pending)" % name)
+            elif msg:
+                agent._emit("skill proposal not kept: " + msg[:100])
+            return answer
         name = save_skill(reply)
         _record({"time": time.strftime("%Y-%m-%d %H:%M"),
                  "task": agent._turn_task[:200], "skill": name})
