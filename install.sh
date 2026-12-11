@@ -27,7 +27,7 @@ else
   run "$VENV/bin/python" -m pip install --upgrade "git+$REPO"
   AVA_PY="$VENV/bin/python"
   run mkdir -p "$HOME/.local/bin"
-  for cmd in ava ava-run ava-doctor ava-cron ava-model ava-keys ava-memory ava-evolve ava-discord ava-autostart ava-update; do
+  for cmd in ava ava-run ava-doctor ava-cron ava-model ava-keys ava-memory ava-evolve ava-skills ava-discord ava-autostart ava-update; do
     if [ -f "$VENV/bin/$cmd" ]; then
       run ln -sf "$VENV/bin/$cmd" "$HOME/.local/bin/$cmd"
     fi

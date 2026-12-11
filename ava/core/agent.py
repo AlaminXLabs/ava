@@ -270,6 +270,13 @@ class Agent:
                 self._mem_ctx = memorydb.context_for(text, self.memory_who)
             except Exception:
                 self._mem_ctx = ""
+        try:
+            from .. import skillsys
+            extra = skillsys.context_for(text)
+            if extra:
+                self._mem_ctx = (self._mem_ctx + "\n\n" + extra).strip()
+        except Exception:
+            pass
         self._remember_turn("user", text)
         self.history.append({"role": "user", "content": text})
         start = len(self.history) - 1
