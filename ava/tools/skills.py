@@ -256,6 +256,14 @@ def eligible(meta, avail=None):
     return True
 
 
+def _enabled(name):
+    try:
+        from .. import skill_learning
+        return skill_learning.is_enabled(name)
+    except Exception:
+        return True
+
+
 def index():
     """Level 0: [(name, description, category)] for the skills that apply right now."""
     avail = _available()
@@ -265,7 +273,7 @@ def index():
             i = info(n)
         except (OSError, UnicodeError):
             continue
-        if eligible(i["meta"], avail):
+        if eligible(i["meta"], avail) and _enabled(n):
             rows.append((n, i["description"], i["category"]))
     return rows
 
