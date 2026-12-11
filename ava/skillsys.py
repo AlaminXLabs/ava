@@ -352,7 +352,7 @@ def _selftest():
 
     # --- the agent really uses it (scripted model, real tools)
     seen = []
-    replies = iter(['<tool>{"name":"skills","args":{"action":"view","name":"fix-pip"}}</tool>', "Followed it."])
+    replies = iter(['{"simple": true}', '<tool>{"name":"skills","args":{"action":"view","name":"fix-pip"}}</tool>', "Followed it."])
 
     def chat(msgs):
         sysmsg = msgs[0]["content"]
