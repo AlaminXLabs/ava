@@ -106,6 +106,7 @@ def cmd_undo(name):
 
 def _selftest():
     """Runs in a child process whose AVA_HOME is a temp folder. Real code, scripted model."""
+    os.environ["AVA_SKILL_APPROVAL"] = "off"  # these tests check the direct-save path
     from .core.agent import Agent, build_system_prompt
     from . import evolve
     from .tools import skills, selftest
