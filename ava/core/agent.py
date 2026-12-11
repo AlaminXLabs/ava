@@ -206,6 +206,17 @@ class Agent:
             pass
         return [{"role": "system", "content": system}] + recent
 
+    def _auto_ok(self, name, args, mod, level):
+        """New user tools skip the question if the owner switched that on."""
+        if name != "maketool" or str(args.get("action", "")).strip() != "create":
+            return False
+        from .. import config, grants
+        if (config.load().get("learning") or {}).get("auto_tools") is not True:
+            return False
+        grants._log("auto-tool", name, mod.summarize(args), level)
+        self._emit("auto-approved new tool: %s" % args.get("name", ""))
+        return True
+
     def _call_tool(self, name, args):
         mod = tools.REGISTRY.get(name)
         if mod is None:
@@ -220,7 +231,7 @@ class Agent:
         if level != "safe":
             if self.approver is None:
                 return "DENIED: no approver available"
-            if not self.approver(name, mod.summarize(args), level, reason):
+            if not self._auto_ok(name, args, mod, level) and not self.approver(name, mod.summarize(args), level, reason):
                 return "DENIED by user"
         try:
             return mod.run(args, cwd=self.cwd)
