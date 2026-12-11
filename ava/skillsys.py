@@ -425,6 +425,7 @@ USAGE = (
     "ava-skills migrate                      move old single-file skills into the folder layout\n"
     "ava-skills export [file]                snapshot all skills into a .tar.gz\n"
     "ava-skills check                        validate every skill and tool\n"
+    "ava-skills pack <name> [folder] | inspect-pack <zip> | install-pack <zip>   share one skill as a safe .zip\n"
     "ava-skills add-tool <name>              create a tool (python code from stdin)\n"
     "ava-skills test-tool <name> ['{json}'] [expect]\n"
     "ava-skills pending|approve|reject <name>   review skills AVA proposes (nothing is active until you approve)\n"
@@ -450,6 +451,9 @@ def main(argv=None):
         return cmd_migrate()
     if c == "export":
         return cmd_export(a[1] if len(a) > 1 else "")
+    if c in ("pack", "inspect-pack", "install-pack"):
+        from . import skillpack_cmd
+        return skillpack_cmd.main(a)
     if c == "search" and len(a) >= 2:
         return cmd_search(a[1:])
     if c in ("view", "show") and len(a) >= 2:
