@@ -86,6 +86,7 @@ class Registry(dict):
         try:
             if name in [m.NAME for m in BUILTIN]:
                 raise ValueError("name is reserved")
+            _scan_or_raise(path)
             spec = importlib.util.spec_from_file_location("ava_user_tool_" + name, str(path))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
@@ -112,6 +113,18 @@ class Registry(dict):
         if not dict.__contains__(self, key):
             self.refresh()
         return dict.__contains__(self, key)
+
+
+def _scan_or_raise(path):
+    """Refuse to load a user tool whose code the safety scan blocks."""
+    import os
+    if os.environ.get("AVA_TOOL_SCAN", "").lower() == "off":
+        return
+    from ..core import codescan
+    verdict, found = codescan.scan(path.read_text())
+    if verdict == "block":
+        raise ValueError("blocked by safety scan: " + "; ".join(
+            "line %s %s" % (f.line, f.rule) for f in found[:3]))
 
 
 REGISTRY = Registry()
