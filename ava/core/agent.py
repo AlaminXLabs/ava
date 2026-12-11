@@ -80,6 +80,14 @@ def build_system_prompt(language="en"):
         "Check spelling carefully, also in Bengali.\n"
         "MISSING TOOL: if no tool can do the job, do not say you cannot. Build the "
         "tool with maketool (or save a skill), test it, then use it.\n"
+        "AUTONOMOUS PLANNING: for any task of more than two steps, "
+        "FIRST call the plan tool (action create) with a goal and "
+        "short concrete steps. Then run the steps one by one with "
+        "tools. After a tool result proves a step worked, mark it "
+        "done; if it fails, mark it failed and add a different "
+        "step. Do not stop or ask the user between steps; finish "
+        "every step, check the result, then give a short summary. "
+        "Simple questions and one-step tasks need no plan.\n"
         "NEVER GIVE UP: if a step fails, say in one short line what failed "
         "and why, then try a different approach (another command, another "
         "tool, or build a new tool or skill). Keep trying until the task is "
@@ -191,6 +199,11 @@ class Agent:
         while recent and not _is_real_user_msg(recent[0]):
             recent = recent[1:]
         system = self.system_prompt + ("\n\n" + self._mem_ctx if self._mem_ctx else "")
+        try:
+            from ..tools import plan as _plan
+            system += _plan.status_block()
+        except Exception:
+            pass
         return [{"role": "system", "content": system}] + recent
 
     def _call_tool(self, name, args):
@@ -214,14 +227,64 @@ class Agent:
         except Exception as e:
             return "ERROR: %s" % e
 
+    def _auto_plan(self):
+        task = (self._turn_task or "").strip()
+        if len(task) < 25:
+            return
+        ask = (
+            "Break the user's task into 2 to 8 short, concrete, "
+            "ordered steps that tools can do. Reply with ONLY JSON: "
+            '{"goal": "...", "steps": ["...", "..."]}. If the task '
+            'is a question or needs one step, reply {"simple": true}.'
+        )
+        try:
+            from ..tools import plan as _plan
+            _plan.run({"action": "clear"})
+            raw = self._chat_retry([
+                {"role": "system", "content": ask},
+                {"role": "user", "content": task},
+            ])
+            m = re.search(r"\{.*\}", raw, re.S)
+            data = json.loads(m.group(0)) if m else {}
+            steps = data.get("steps") or []
+            if data.get("simple") or len(steps) < 2:
+                return
+            data["action"] = "create"
+            self._emit("plan:\n" + _preview(_plan.run(data)))
+        except Exception:
+            return
+
     def _loop(self):
+        self._auto_plan()
         last_call, repeats = None, 0
-        proven, nudges = False, 0
+        proven, nudges, plan_nudges = False, 0, 0
         for step in range(1, MAX_TOTAL_STEPS + 1):
             reply = self._chat_retry(self._messages())
             self.history.append({"role": "assistant", "content": reply})
             name, args, err = parse_tool_call(reply)
             if err is None and name is None:
+                try:
+                    from ..tools import plan as _plan
+                    left = _plan.pending()
+                except Exception:
+                    left = []
+                if left and plan_nudges < 3:
+                    plan_nudges += 1
+                    self._emit("... plan has %d unfinished "
+                               "step(s); continuing" % len(left))
+                    self.history.append({"role": "user", "content": (
+                        "TOOL RESULT:\nNOTE: your plan still has "
+                        "unfinished steps. Continue with the next [ ] "
+                        "step now, or mark it done/failed with the plan "
+                        "tool, or clear the plan if the request is "
+                        "already satisfied. Do not give the final "
+                        "answer yet.")})
+                    continue
+                if left:
+                    try:
+                        _plan.run({"action": "clear"})
+                    except Exception:
+                        pass
                 if claims_action(reply) and not proven:
                     if nudges >= 2:
                         warn = UNVERIFIED.get(self.language, UNVERIFIED["en"])
@@ -275,6 +338,11 @@ class Agent:
 
     def say(self, text):
         self._turn_log, self._turn_task = [], text
+        try:
+            from ..tools import plan as _plan
+            _plan.reset_if_finished()
+        except Exception:
+            pass
         self._mem_ctx = ""
         if memorydb:
             try:
