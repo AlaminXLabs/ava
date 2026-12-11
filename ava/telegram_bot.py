@@ -175,6 +175,47 @@ def _handle(token, chat_id, text, agent):
     tg.send_message(token, chat_id, reply)
 
 
+
+def _public_handle(token, chat_id, uid, text):
+    """Safe public chat: AI conversation only, no agent tools."""
+    msg = text.strip()
+    if msg in ("/start", "/help"):
+        tg.send_message(token, chat_id,
+                        "Hello! I am AVA. Send me a question.\n/clear clears your chat history.")
+        return
+    if msg == "/clear":
+        _saver(uid)([])
+        tg.send_message(token, chat_id, "Your chat history was cleared.")
+        return
+    if msg.startswith("/"):
+        tg.send_message(token, chat_id, "Available commands: /start, /help, /clear")
+        return
+    if len(msg) > 2000:
+        tg.send_message(token, chat_id, "Please keep messages under 2000 characters.")
+        return
+
+    history = _history_for(uid)[-20:]
+    cfg = config.load()
+    messages = [{
+        "role": "system",
+        "content": "You are AVA, a helpful AI chat assistant. Reply in the user's language. Be clear and concise. You have no tools or access to private data. Never claim to perform actions outside this chat."
+    }]
+    messages.extend(history)
+    messages.append({"role": "user", "content": msg})
+
+    try:
+        tg.call(token, "sendChatAction", {"chat_id": chat_id, "action": "typing"})
+    except tg.TelegramError:
+        pass
+
+    answer = pool.make_chat_fn()(messages)
+    history.extend([
+        {"role": "user", "content": msg},
+        {"role": "assistant", "content": str(answer)}
+    ])
+    _saver(uid)(history[-40:])
+    tg.send_message(token, chat_id, str(answer))
+
 def _run():
     cfg = config.load()
     t = cfg["telegram"]
@@ -212,10 +253,29 @@ def _run():
             m = u.get("message")
             if not m or "text" not in m:
                 continue
-            uid = m.get("from", {}).get("id")
-            if uid not in allowed:
+            sender = m.get("from", {})
+            uid = sender.get("id")
+            chat = m.get("chat", {})
+            chat_id = chat.get("id")
+            if not uid or not chat_id or sender.get("is_bot"):
                 continue
-            chat_id = m["chat"]["id"]
+            if uid not in allowed:
+                if chat.get("type") != "private":
+                    continue
+                try:
+                    _public_handle(token, chat_id, uid, m["text"])
+                except orr.ProviderError as e:
+                    try:
+                        tg.send_message(token, chat_id, "AI provider error: %s" % str(e)[:250])
+                    except tg.TelegramError:
+                        pass
+                except Exception as e:
+                    print("public chat error:", type(e).__name__)
+                    try:
+                        tg.send_message(token, chat_id, "Sorry, AVA could not answer this message.")
+                    except tg.TelegramError:
+                        pass
+                continue
             if m["text"].strip().startswith("/addkey"):
                 _addkey_cmd(token, chat_id, m)
                 continue
