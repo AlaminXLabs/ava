@@ -6,19 +6,22 @@ A modular autonomous AI agent that runs on Android Termux and on Linux/macOS
 laptops. Inspired by Hermes Agent and OpenClaw. All code here is original
 and protected by copyright. No code from Hermes Agent or OpenClaw is included.
 
-## Status (early version, v0.1)
+## Features
 
-Working now:
-
-- Chat in the terminal (OpenRouter, free models supported)
-- Autonomous tool loop with a shell tool
+- Chat in the terminal (OpenRouter, free models supported), English or Bengali
+- Autonomous tool loop: shell, files, web, GitHub, Telegram, Discord, scheduler
 - Command approval: safe commands run, risky ones ask, destructive ones are blocked
-- Persistent conversation memory
-- GitHub tool (read repos, create repos, upload files, open issues)
-- Replies in English or Bengali
+- Skills and toolsets; AVA can build and test its own tools
+- Self-improvement: learns reusable skills from its own work
+- Persistent memory: facts, past talk, tasks, mistakes and solutions
 
-Planned: Telegram, WhatsApp, web research and browser automation, skills,
-multi-agent, MCP and plugins, scheduler, voice, more AI providers.
+### Useful commands
+
+    ava-evolve               what AVA taught itself (also: list, check, test, undo <name>)
+    ava-memory list          saved facts
+    ava-memory work [words]  past tasks, mistakes and solutions
+    ava-skills list          saved skills
+    ava-tools list           tools and toolsets
 
 ## Install
 
