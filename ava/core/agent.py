@@ -282,6 +282,12 @@ class Agent:
             except Exception:
                 self._mem_ctx = ""
         try:
+            from .. import experience
+            past = experience.context(text, self.memory_who)
+            self._mem_ctx = (self._mem_ctx + "\n\n" + past).strip()
+        except Exception:
+            pass
+        try:
             from .. import skillsys
             text, extra = skillsys.expand_slash(text)
             if extra:
@@ -300,6 +306,11 @@ class Agent:
             del self.history[start:]
             self._emit("stopped by you")
             return "(stopped)"
+        try:
+            from .. import experience
+            experience.record(self._turn_task, self._turn_log, result, self.memory_who)
+        except Exception as e:
+            self._emit("could not save experience: %s" % e)
         if evolve:
             result = evolve.after_task(self, result)
         self._changed()
