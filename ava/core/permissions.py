@@ -1,3 +1,4 @@
+import os
 import re
 import shlex
 
@@ -32,12 +33,28 @@ DANGER = [
 ]
 
 
+SRC = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).lower()
+SRC_REFS = re.compile(
+    r"(?:" + re.escape(SRC) + r"|~/ava/ava|\$home/ava/ava|/ava/ava\b|(?:^|[\s/\"'=])ava/(?:core|tools|providers|memory)/"
+    r"|(?:^|[\s/\"'=])ava/[a-z_]+\.py|~/ava(?:\s|/|$)|\$home/ava(?:\s|/|$))")
+WRITES = re.compile(
+    r"(?:>|\bsed\s+-\S*i|\btee\b|\bmv\b|\bcp\b|\brm\b|\brmdir\b|\btruncate\b|\bchmod\b|\bpatch\b|"
+    r"\bgit\b[^;&|]*\b(?:checkout|reset|clean|restore|pull|apply|am|merge|rebase|stash|commit|push)\b|\bperl\b|"
+    r"\binstall\b|\bdd\b|\bpython3?\s+-c\b|\b(?:sh|bash|zsh)\s+-c\b|\bnode\b|\bed\b|\bpip3?\s+install\b)")
+
+
+def touches_source_for_writing(low):
+    return bool(SRC_REFS.search(low) and WRITES.search(low))
+
+
 def classify_shell(cmd):
     """Returns (level, reason). level: safe | ask | danger | deny"""
     low = cmd.lower()
     for p in HARD_DENY:
         if re.search(p, low):
             return "deny", "blocked: destructive command pattern"
+    if touches_source_for_writing(low):
+        return "deny", "AVA's own source code is protected (use ava-update to update AVA)"
     for p in DANGER:
         if re.search(p, low):
             return "danger", "potentially destructive command"
