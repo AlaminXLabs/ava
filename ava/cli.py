@@ -293,6 +293,9 @@ def main():
         return cmd_models()
     if a[0] == "status":
         return cmd_status()
+    if a[0] == "capabilities":
+        from .core.capabilities import main as capabilities_main
+        return capabilities_main(a[1:])
     if a[0] == "ask" and len(a) > 1:
         return cmd_ask(" ".join(a[1:]))
     print("Unknown command. Run: ava help")
