@@ -62,6 +62,9 @@ def run(args, cwd=None):
             return "ERROR: syntax error line %s: %s" % (e.lineno, e.msg)
         DIR.mkdir(parents=True, exist_ok=True)
         old = path.read_text() if path.is_file() else None
+        if old is not None:
+            from ..core import toolkit
+            toolkit.snapshot(name)  # keep the previous version for rollback
         path.write_text(code)
         REGISTRY.refresh()
         if name not in REGISTRY:
@@ -76,6 +79,8 @@ def run(args, cwd=None):
     if action == "delete":
         if not path.is_file():
             return "ERROR: no such tool"
+        from ..core import toolkit
+        toolkit.snapshot(name)  # a deleted tool can be restored
         path.unlink()
         REGISTRY.refresh()
         return "deleted tool: " + name
