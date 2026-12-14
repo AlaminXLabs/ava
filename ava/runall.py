@@ -22,6 +22,9 @@ def services():
                      bool(cfg.get("telegram", {}).get("token"))),
         "discord": ([PY, "-m", "ava.discord_bot", "run"],
                     bool(discord_api.load().get("token"))),
+        "gateway": ([PY, "-m", "ava.gateway", "run"],
+                    any(isinstance(v, dict) and v.get("enabled") and v.get("owner_ids")
+                        for v in (cfg.get("channels") or {}).values())),
     }
 
 
