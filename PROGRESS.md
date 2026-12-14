@@ -79,3 +79,12 @@ Backups: ~/ava-source-backup-20261212-0504.tar.gz, ~/ava-data-backup-20261212-05
 - ava/core/settings.py: read-only config view, defaults, secret masking, check()
 - tests/test_core_interfaces.py, test_core_settings.py, test_cli_regression.py
 ### Phase 2 - skills engine: TODO
+
+### Phase 2 - skills engine: DONE (64 tests OK)
+- ava/core/codescan.py (static scan), loader gate in ava/tools/__init__.py
+- ava/core/skillpack.py + ava/skillpack_cmd.py: pack / inspect-pack / install-pack
+### Phase 3 - custom tool builder: DONE (73 tests OK)
+- ava/core/toolkit.py: validate, versions, rollback, duplicates, docs, run log
+- ava/toolkit_cmd.py: tool-check, tool-doc, tool-versions, tool-rollback, tool-log
+- maketool keeps history before overwrite/delete (backup: maketool.py.before_toolkit)
+### Phase 4 - web research: TODO
