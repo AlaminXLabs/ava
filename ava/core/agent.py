@@ -18,86 +18,11 @@ TOOL_RE = re.compile(r"<tool>(.*?)</tool>", re.S)
 ALT_RE = re.compile(r"<function=(\w+)>(.*?)(?:</function>|\Z)", re.S)
 PARAM_RE = re.compile(r"<parameter=(\w+)>\s*(.*?)\s*(?:</parameter>|(?=<parameter=)|\Z)", re.S)
 
-LANG_RULE = (
-    "LANGUAGE: reply in the language of the user's latest message (Bengali message -> Bengali "
-    "answer, English -> English, any other language -> that language). If the user asks for a "
-    "specific language, use that language for ALL later answers, whatever language they write in, "
-    "until they ask for another. Keep tool calls, shell commands and code in English. "
-    "If the language is unclear, use %s."
-)
-LANG_RULES = {
-    "en": LANG_RULE % "English",
-    "bn": LANG_RULE % "Bengali",
-}
-
-
-CLAIM_RE = re.compile(
-    r"\bI(?:'ve| have)?\s+(?:just\s+)?(?:created|saved|sent|deleted|removed|installed|uploaded|written|wrote|"
-    r"updated|scheduled|ran|executed|fixed|built|added|started|stopped|downloaded|published|posted|finished|completed)\b"
-    r"|(?:করেছি|পাঠিয়েছি|মুছে ফেলেছি|সেভ করেছি|ইনস্টল করেছি|আপলোড করেছি|যোগ করেছি|বানিয়েছি|"
-    r"লিখেছি|চালিয়েছি|সম্পন্ন হয়েছে|হয়ে গেছে|পাঠানো হয়েছে|তৈরি হয়েছে)",
-    re.I)
-UNVERIFIED = {
-    "en": "[WARNING: no tool actually ran successfully, so this claim is NOT verified] ",
-    "bn": "[সতর্কতা: কোনো টুল সত্যিই সফলভাবে চালানো হয়নি, তাই এই দাবি যাচাই করা যায়নি] ",
-}
-
-
-def claims_action(text):
-    return bool(CLAIM_RE.search(text or ""))
-
+from .guards import (NUDGE_ASK, NUDGE_CLAIM, UNVERIFIED, asks_back, claims_action)
+from .prompt import build_system_prompt
 
 RETRY_SLEEPS = (10, 20, 40, 60, 60)
 MAX_TOTAL_STEPS = 200
-
-
-def build_system_prompt(language="en"):
-    return (
-        "You are AVA, an autonomous assistant running inside Android "
-        "Termux (Linux userland, no root).\n"
-        "You can use tools. To call ONE tool, reply with exactly this and "
-        "nothing else:\n"
-        '<tool>{"name": "shell", "args": {"command": "ls"}}</tool>\n'
-        "Use only this format for tool calls. "
-        "You will then receive a TOOL RESULT message and can continue. "
-        "When the task is finished, answer in plain text with no <tool> tag. "
-        "Use one tool call per reply. Prefer short, safe commands.\n"
-        "Your memory of the conversation is automatic: the earlier messages "
-        "are always shown to you, and they are saved to disk for you. "
-        "Long-term memory: facts about the user and related old talk may be shown to you "
-        "below under WHAT YOU KNOW; use them to understand the user. When you learn a "
-        "lasting fact or preference (name, work, projects, likes, how they want answers), "
-        "save it once with the memory tool (action remember). Never save passwords or keys. "
-        "Do not use tools for ordinary recall of the visible conversation. "
-        "Only use tools for real tasks on the phone (files, commands). "
-        "Never claim you ran a command unless you used a tool.\n"
-        "IDENTITY: you are AVA, an autonomous AI agent made by AlaminXLabs. "
-        "You were NOT made by NVIDIA, OpenAI, Meta or any model company; the AI "
-        "model you run on is only your engine. If asked who made you, say AlaminXLabs.\n"
-        "EXACT TEXT: when the user asks you to write, type, send or reply with "
-        "specific text, use it exactly: same spelling, punctuation and special "
-        "characters, and add nothing extra (no greetings, notes or decoration). "
-        "Check spelling carefully, also in Bengali.\n"
-        "MISSING TOOL: if no tool can do the job, do not say you cannot. Build the "
-        "tool with maketool (or save a skill), test it, then use it.\n"
-        "AUTONOMOUS PLANNING: for any task of more than two steps, "
-        "FIRST call the plan tool (action create) with a goal and "
-        "short concrete steps. Then run the steps one by one with "
-        "tools. After a tool result proves a step worked, mark it "
-        "done; if it fails, mark it failed and add a different "
-        "step. Do not stop or ask the user between steps; finish "
-        "every step, check the result, then give a short summary. "
-        "Simple questions and one-step tasks need no plan.\n"
-        "NEVER GIVE UP: if a step fails, say in one short line what failed "
-        "and why, then try a different approach (another command, another "
-        "tool, or build a new tool or skill). Keep trying until the task is "
-        "really done; the user will stop you if needed. Do not repeat the "
-        "exact same failing call. If the user DENIED an action, do not retry "
-        "that action; choose another way or ask. Never claim success unless a "
-        "tool result proves it.\n"
-        + LANG_RULES.get(language, LANG_RULES["en"])
-        + "\n\nAvailable tools:\n" + tools.describe()
-    )
 
 
 def parse_tool_call(reply):
@@ -117,13 +42,6 @@ def parse_tool_call(reply):
     if m:
         args = {k: v for k, v in PARAM_RE.findall(m.group(2))}
         return m.group(1), args, None
-    # some models write <memory>{...}</memory> instead of <tool>{...}</tool>
-    m = re.fullmatch(r"\s*<([A-Za-z_]\w*)>\s*(\{.*\})\s*(?:</\1>)?\s*", reply, re.S)
-    if m and m.group(1) in tools.REGISTRY:
-        try:
-            return m.group(1), json.loads(m.group(2)), None
-        except ValueError:
-            return None, None, "bad"
     return None, None, None
 
 
@@ -199,103 +117,33 @@ class Agent:
         while recent and not _is_real_user_msg(recent[0]):
             recent = recent[1:]
         system = self.system_prompt + ("\n\n" + self._mem_ctx if self._mem_ctx else "")
-        try:
-            from ..tools import plan as _plan
-            system += _plan.status_block()
-        except Exception:
-            pass
         return [{"role": "system", "content": system}] + recent
-
-    def _auto_ok(self, name, args, mod, level):
-        """New user tools skip the question if the owner switched that on."""
-        if name != "maketool" or str(args.get("action", "")).strip() != "create":
-            return False
-        from .. import config, grants
-        if (config.load().get("learning") or {}).get("auto_tools") is not True:
-            return False
-        grants._log("auto-tool", name, mod.summarize(args), level)
-        self._emit("auto-approved new tool: %s" % args.get("name", ""))
-        return True
 
     def _call_tool(self, name, args):
         mod = tools.REGISTRY.get(name)
         if mod is None:
             return "ERROR: unknown tool '%s'" % name
-        from .. import toolsets
-        usable, why = toolsets.usable(name, mod)
-        if not usable:
-            return "ERROR: tool '%s' is not available: %s" % (name, why)
         level, reason = mod.check(args)
         if level == "deny":
             return "DENIED: " + reason
         if level != "safe":
             if self.approver is None:
                 return "DENIED: no approver available"
-            if not self._auto_ok(name, args, mod, level) and not self.approver(name, mod.summarize(args), level, reason):
+            if not self.approver(name, mod.summarize(args), level, reason):
                 return "DENIED by user"
         try:
             return mod.run(args, cwd=self.cwd)
         except Exception as e:
             return "ERROR: %s" % e
 
-    def _auto_plan(self):
-        task = (self._turn_task or "").strip()
-        if len(task) < 25:
-            return
-        ask = (
-            "Break the user's task into 2 to 8 short, concrete, "
-            "ordered steps that tools can do. Reply with ONLY JSON: "
-            '{"goal": "...", "steps": ["...", "..."]}. If the task '
-            'is a question or needs one step, reply {"simple": true}.'
-        )
-        try:
-            from ..tools import plan as _plan
-            _plan.run({"action": "clear"})
-            raw = self._chat_retry([
-                {"role": "system", "content": ask},
-                {"role": "user", "content": task},
-            ])
-            m = re.search(r"\{.*\}", raw, re.S)
-            data = json.loads(m.group(0)) if m else {}
-            steps = data.get("steps") or []
-            if data.get("simple") or len(steps) < 2:
-                return
-            data["action"] = "create"
-            self._emit("plan:\n" + _preview(_plan.run(data)))
-        except Exception:
-            return
-
     def _loop(self):
-        self._auto_plan()
         last_call, repeats = None, 0
-        proven, nudges, plan_nudges = False, 0, 0
+        proven, nudges, ask_nudges = False, 0, 0
         for step in range(1, MAX_TOTAL_STEPS + 1):
             reply = self._chat_retry(self._messages())
             self.history.append({"role": "assistant", "content": reply})
             name, args, err = parse_tool_call(reply)
             if err is None and name is None:
-                try:
-                    from ..tools import plan as _plan
-                    left = _plan.pending()
-                except Exception:
-                    left = []
-                if left and plan_nudges < 3:
-                    plan_nudges += 1
-                    self._emit("... plan has %d unfinished "
-                               "step(s); continuing" % len(left))
-                    self.history.append({"role": "user", "content": (
-                        "TOOL RESULT:\nNOTE: your plan still has "
-                        "unfinished steps. Continue with the next [ ] "
-                        "step now, or mark it done/failed with the plan "
-                        "tool, or clear the plan if the request is "
-                        "already satisfied. Do not give the final "
-                        "answer yet.")})
-                    continue
-                if left:
-                    try:
-                        _plan.run({"action": "clear"})
-                    except Exception:
-                        pass
                 if claims_action(reply) and not proven:
                     if nudges >= 2:
                         warn = UNVERIFIED.get(self.language, UNVERIFIED["en"])
@@ -303,10 +151,12 @@ class Agent:
                         return warn + reply
                     nudges += 1
                     self._emit("!! you claimed an action but no tool succeeded; asking you to prove it")
-                    self.history.append({"role": "user", "content": (
-                        "TOOL RESULT:\nNOTE: You said an action was done, but no tool call has "
-                        "succeeded yet. Do NOT claim it. Either run the right tool now and check "
-                        "its result, or tell the user plainly that it was not done and why.")})
+                    self.history.append({"role": "user", "content": NUDGE_CLAIM})
+                    continue
+                if asks_back(reply) and not proven and ask_nudges < 2:
+                    ask_nudges += 1
+                    self._emit("!! asking you for something it can find itself; sending it back to work")
+                    self.history.append({"role": "user", "content": NUDGE_ASK})
                     continue
                 return reply
             note = ""
@@ -349,30 +199,12 @@ class Agent:
 
     def say(self, text):
         self._turn_log, self._turn_task = [], text
-        try:
-            from ..tools import plan as _plan
-            _plan.reset_if_finished()
-        except Exception:
-            pass
         self._mem_ctx = ""
         if memorydb:
             try:
                 self._mem_ctx = memorydb.context_for(text, self.memory_who)
             except Exception:
                 self._mem_ctx = ""
-        try:
-            from .. import experience
-            past = experience.context(text, self.memory_who)
-            self._mem_ctx = (self._mem_ctx + "\n\n" + past).strip()
-        except Exception:
-            pass
-        try:
-            from .. import skillsys
-            text, extra = skillsys.expand_slash(text)
-            if extra:
-                self._mem_ctx = (self._mem_ctx + "\n\n" + extra).strip()
-        except Exception:
-            pass
         self._remember_turn("user", text)
         self.history.append({"role": "user", "content": text})
         start = len(self.history) - 1
@@ -385,11 +217,6 @@ class Agent:
             del self.history[start:]
             self._emit("stopped by you")
             return "(stopped)"
-        try:
-            from .. import experience
-            experience.record(self._turn_task, self._turn_log, result, self.memory_who)
-        except Exception as e:
-            self._emit("could not save experience: %s" % e)
         if evolve:
             result = evolve.after_task(self, result)
         self._changed()
