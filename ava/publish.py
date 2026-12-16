@@ -1,3 +1,4 @@
+import fnmatch
 import re
 import time
 from pathlib import Path
@@ -6,15 +7,27 @@ from . import config
 from .providers import github as gh
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", "__pycache__", "node_modules", ".ava", "venv", ".venv", "dist", "build"}
+SKIP_DIRS = {".git", "__pycache__", "node_modules", ".ava", "venv", ".venv", "dist", "build",
+             ".pytest_cache", ".mypy_cache", ".cache", ".idea", ".vscode"}
 SKIP_NAMES = {"history.json", "config.json", ".env"}
 SKIP_SUFFIX = (".pyc", ".tmp", ".log")
+SKIP_PATTERNS = ("*.bak", "*.bak[0-9]*", "*.backup", "*.before_*", "*.phase*-backup", "*.orig", "*.rej",
+                 "*~", "*.swp", ".DS_Store")
 MAX_BYTES = 300000
 SECRET_RES = [
     re.compile(r"sk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
+    re.compile(r"gsk_[A-Za-z0-9]{20,}"),
+    re.compile(r"\b[0-9]{8,10}:[A-Za-z0-9_-]{30,}"),
 ]
+
+
+def is_skipped(name):
+    """Files that are never uploaded (backups, caches, empty leftovers) and never listed."""
+    return (name in SKIP_NAMES or name.endswith(SKIP_SUFFIX)
+            or any(fnmatch.fnmatch(name, pat) for pat in SKIP_PATTERNS))
 
 
 def collect(root=ROOT):
@@ -26,9 +39,10 @@ def collect(root=ROOT):
         skip_dir = any(
             part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]
         )
-        if skip_dir or p.name in SKIP_NAMES or p.name.endswith(SKIP_SUFFIX):
+        if skip_dir or is_skipped(p.name):
             continue
-        if p.stat().st_size > MAX_BYTES:
+        size = p.stat().st_size
+        if (size == 0 and p.name != "__init__.py") or size > MAX_BYTES:
             continue
         try:
             text = p.read_text()
