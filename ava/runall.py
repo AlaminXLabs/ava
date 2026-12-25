@@ -184,5 +184,19 @@ def _collector_services():
 
 run.__defaults__ = (_collector_services,) + run.__defaults__[1:]
 
+
+# BOTAGENT_SERVICE
+_before_botagents = run.__defaults__[0]
+
+
+def _botagent_services():
+    from . import botagents
+    table = _before_botagents()
+    table["botagents"] = ([PY, "-m", "ava.botagents"], bool(botagents.bots()))
+    return table
+
+
+run.__defaults__ = (_botagent_services,) + run.__defaults__[1:]
+
 if __name__ == "__main__":
     sys.exit(main())
