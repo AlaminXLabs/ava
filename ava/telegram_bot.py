@@ -1011,3 +1011,112 @@ def _handle(token, chat_id, text, agent):
     offline.MODE.write_text(m.group(1).lower())
     tg.send_message(token, chat_id, "✅ শুধু জমা তথ্য, কোনো AI নয়।" if m.group(1).lower() == "data"
                     else "✅ AI থাকলে AI, না থাকলে জমা তথ্য।")
+
+
+# BOT_REGISTRY: bot add|list|remove, and discuss [data] bot1 bot2: topic
+_before_registry = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    t = text.strip()
+    add = re.match(r"(?is)^bot\s+add\s+([A-Za-z0-9_]{2,20})\s+(\d{8,11}:[A-Za-z0-9_-]{35})\s*(.*)$", t)
+    other = re.match(r"(?i)^bot\s+(list|remove)\s*([A-Za-z0-9_]*)$", t)
+    talk = re.match(r"(?is)^discuss\s+(data\s+)?([A-Za-z0-9_ ]+?)\s*:\s*(.+)$", t)
+    if not (add or other or talk):
+        return _before_registry(token, chat_id, text, agent)
+    from . import botagents
+
+    def say(message):
+        tg.send_message(token, chat_id, message)
+
+    known = botagents.bots()
+    if add:
+        try:
+            tg.call(token, "deleteMessage",
+                    {"chat_id": chat_id, "message_id": _IDS.pop((chat_id, text), None)})
+        except tg.TelegramError:
+            say("টোকেনের মেসেজটা নিজে মুছে দিন।")
+        name, new_token = add.group(1).lower(), add.group(2)
+        if new_token == token:
+            return say("❌ এটা মেইন বটের টোকেন, অন্য বট দিন।")
+        try:
+            user = tg.call(new_token, "getMe", tries=2).get("username")
+        except tg.TelegramError:
+            return say("❌ টোকেন কাজ করছে না।")
+        known[name] = {"token": new_token, "username": user, "role": add.group(3)[:200]}
+        botagents.save_bots(known)
+        return say("✅ %s (@%s) যোগ হয়েছে। বটটা খুলে Start চাপুন।" % (name, user))
+    if other:
+        name = other.group(2).lower()
+        if other.group(1).lower() == "remove" and known.pop(name, None):
+            botagents.save_bots(known)
+        return say("\n".join("• %s (@%s) %s" % (n, i.get("username"), i.get("role", ""))
+                             for n, i in known.items()) or "কোনো বট যোগ করা নেই।")
+    names = talk.group(2).lower().split()
+    missing = [n for n in names if n not in known]
+    if missing or len(names) < 2:
+        return say("অন্তত ২টা যোগ করা বটের নাম দিন। পাইনি: %s" % ", ".join(missing))
+    say("💬 আলোচনা শুরু (%s)" % ("শুধু বটের ডাটা" if talk.group(1) else "AI মডেলসহ"))
+    botagents.discuss(names, talk.group(3)[:500], bool(talk.group(1)), say)
+
+
+# PUBLISH_CHAT: "publish" shows the changed files, "publish yes" uploads them
+_before_publish = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*(publish|পাবলিশ করো|পাবলিশ)(\s+yes)?\s*$", text)
+    if not m:
+        return _before_publish(token, chat_id, text, agent)
+    from . import push_changes as publish
+    tg.send_message(token, chat_id, "আপলোড করছি..." if m.group(2) else "বদল খুঁজছি, টেস্ট চালাচ্ছি...")
+    try:
+        reply = publish.push() if m.group(2) else publish.plan()
+    except Exception as e:
+        reply = "❌ হয়নি: %s" % type(e).__name__
+    tg.send_message(token, chat_id, reply)
+
+
+# TEAM_CHAT: team <job> | team deep <job> | team stop | dashboard
+_before_team = _handle
+
+
+class _Board(object):
+    """Sends messages, and keeps one status message edited live."""
+
+    def __init__(self, token, chat_id):
+        self.token, self.chat_id, self.id, self.at = token, chat_id, None, 0
+
+    def __call__(self, message):
+        tg.send_message(self.token, self.chat_id, message)
+
+    def update(self, body):
+        if self.id and time.time() - self.at < 2 and "ধাপ: শেষ" not in body:
+            return
+        self.at = time.time()
+        try:
+            if self.id is None:
+                self.id = tg.call(self.token, "sendMessage",
+                                  {"chat_id": self.chat_id, "text": body})["message_id"]
+            else:
+                tg.call(self.token, "editMessageText", {
+                    "chat_id": self.chat_id, "message_id": self.id, "text": body}, tries=1)
+        except tg.TelegramError:
+            pass
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?is)^\s*(?:team\s+(deep\s+)?(.+)|dashboard|ড্যাশবোর্ড)\s*$", text)
+    if not m:
+        return _before_team(token, chat_id, text, agent)
+    import threading
+    from . import team
+    board = _Board(token, chat_id)
+    goal = (m.group(2) or "").strip()
+    if not goal:
+        return board(team.dashboard())
+    if goal.lower() == "stop":
+        team.STOP.set()
+        return board("থামাচ্ছি...")
+    threading.Thread(target=team.run, args=(goal[:2000], board, bool(m.group(1))),
+                     daemon=True).start()
