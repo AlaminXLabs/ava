@@ -328,3 +328,686 @@ def _addkey_cmd(token, chat_id, m):
     except tg.TelegramError:
         reply += "\n(I could not delete your message. Please delete it yourself.)"
     tg.send_message(token, chat_id, reply)
+
+
+# LIVE_PROGRESS: show what AVA is doing while it works
+import threading
+
+_STATUS = {}
+_plain_handle = _handle
+
+
+def _show(token, chat_id, title):
+    st = _STATUS[chat_id]
+    body = title + "\n" + "\n".join(st["lines"][-15:])
+    try:
+        if st["id"] is None:
+            sent = tg.call(token, "sendMessage", {"chat_id": chat_id, "text": body}, tries=2)
+            st["id"] = sent["message_id"]
+        else:
+            tg.call(token, "editMessageText", {
+                "chat_id": chat_id, "message_id": st["id"], "text": body}, tries=1)
+    except tg.TelegramError:
+        pass
+
+
+def _finish_step(st, mark):
+    if st["lines"] and st["lines"][-1].startswith("⏳"):
+        st["lines"][-1] = mark + st["lines"][-1][1:]
+
+
+def _event(token, chat_id, msg):
+    st = _STATUS.get(chat_id)
+    if st is None or not msg.strip() or msg.startswith("    "):
+        return
+    short = " ".join(msg.split())
+    if msg.startswith("->"):
+        _finish_step(st, "✅")
+        st["lines"].append("⏳ " + short[3:90])
+    elif msg.startswith("!! this step failed"):
+        _finish_step(st, "❌")
+    else:
+        st["lines"].append("ℹ️ " + short[:100])
+    _show(token, chat_id, "🔧 AVA কাজ করছে...")
+
+
+def _typing(token, chat_id, stop):
+    while not stop.is_set():
+        try:
+            tg.call(token, "sendChatAction", {"chat_id": chat_id, "action": "typing"},
+                    timeout=10, tries=1)
+        except tg.TelegramError:
+            pass
+        stop.wait(4)
+
+
+def _handle(token, chat_id, text, agent):
+    if text.strip().startswith("/"):
+        return _plain_handle(token, chat_id, text, agent)
+    _STATUS[chat_id] = {"id": None, "lines": []}
+    stop = threading.Event()
+    threading.Thread(target=_typing, args=(token, chat_id, stop), daemon=True).start()
+    title = "⚠️ কাজ থেমে গেছে"
+    try:
+        _plain_handle(token, chat_id, text, agent)
+        title = "📋 কাজের ধাপগুলো"
+    finally:
+        stop.set()
+        st = _STATUS[chat_id]
+        if st["lines"]:
+            _finish_step(st, "✅" if title.startswith("📋") else "❌")
+            _show(token, chat_id, title)
+        del _STATUS[chat_id]
+
+
+# APPROVE_BUTTONS: tap a button instead of typing YES
+def _quiet(token, method, params):
+    try:
+        return tg.call(token, method, params, tries=2)
+    except tg.TelegramError:
+        return None
+
+
+def _approver(token, chat_id, uid, state):
+    def approver(tool, summary, level, reason):
+        tag = "⚠️ বিপজ্জনক! " if level == "danger" else ""
+        key = str(time.time_ns())[-12:]
+        text = "অনুমতি দরকার। %s%s\n%s: %s" % (tag, reason, tool, summary)
+        buttons = {"inline_keyboard": [[
+            {"text": "✅ হ্যাঁ", "callback_data": "y" + key},
+            {"text": "❌ না", "callback_data": "n" + key}]]}
+        if len(text) > 3500:
+            tg.send_message(token, chat_id, text[:-3500])
+        sent = _quiet(token, "sendMessage", {
+            "chat_id": chat_id, "text": text[-3500:], "reply_markup": buttons})
+        answer = None
+        deadline = time.time() + 120
+        while answer is None and time.time() < deadline:
+            try:
+                ups = tg.get_updates(token, state["offset"], 10)
+            except tg.TelegramError:
+                time.sleep(2)
+                continue
+            for u in ups:
+                state["offset"] = u["update_id"] + 1
+                q = u.get("callback_query")
+                m = u.get("message") or {}
+                if q and q.get("from", {}).get("id") == uid:
+                    _quiet(token, "answerCallbackQuery", {"callback_query_id": q["id"]})
+                    if q.get("data") in ("y" + key, "n" + key):
+                        answer = q["data"][0] == "y"
+                elif m.get("from", {}).get("id") == uid and "text" in m:
+                    answer = m["text"].strip().lower() in ("yes", "y", "হ্যাঁ")
+                if answer is not None:
+                    break
+        if sent:
+            _quiet(token, "editMessageReplyMarkup", {
+                "chat_id": chat_id, "message_id": sent["message_id"],
+                "reply_markup": {"inline_keyboard": []}})
+        tg.send_message(token, chat_id, "✅ অনুমতি দিয়েছেন" if answer
+                        else "❌ বাতিল হয়েছে" if answer is False
+                        else "⌛ উত্তর না পাওয়ায় বাতিল")
+        return bool(answer)
+    from . import grants as _g
+    return _g.wrap("telegram", approver)
+
+
+# CHAT_KEYS: paste an API key in chat and AVA adds it by itself
+import re
+
+_KEY_KINDS = (
+    ("openrouter", r"sk-or-v1-[A-Za-z0-9]{20,}"),
+    ("groq", r"gsk_[A-Za-z0-9]{20,}"),
+    ("gemini", r"AIza[A-Za-z0-9_-]{30,}|AQ\.[A-Za-z0-9_-]{30,}"),
+    ("cerebras", r"csk-[A-Za-z0-9]{20,}"),
+    ("nvidia", r"nvapi-[A-Za-z0-9_-]{20,}"),
+    ("xai", r"xai-[A-Za-z0-9]{20,}"),
+)
+_OTHER_SECRET = (r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|\d{8,11}:[A-Za-z0-9_-]{35}"
+                 r"|sk-[A-Za-z0-9_-]{20,}")
+_IDS = {}
+_real_updates = tg.get_updates
+
+
+def _noting_updates(*args, **kwargs):
+    ups = _real_updates(*args, **kwargs)
+    for u in ups:
+        m = u.get("message") or {}
+        if "text" in m and "chat" in m:
+            _IDS[(m["chat"]["id"], m["text"])] = m.get("message_id")
+    return ups
+
+
+tg.get_updates = _noting_updates
+
+
+def _find_key(text):
+    """-> (provider, key). provider is "" for a secret we cannot place. None if no secret."""
+    for name, pattern in _KEY_KINDS:
+        m = re.search(pattern, text)
+        if m:
+            return name, m.group(0)
+    named = [n for n in pool.PRESETS if n != "custom" and re.search(
+        r"(?<![A-Za-z])%s(?![A-Za-z])" % n, text, re.I)]
+    if named and "://" not in text:
+        for word in re.findall(r"[A-Za-z0-9_-]{30,}", text):
+            if re.search(r"\d", word) and re.search(r"[A-Za-z]", word):
+                return named[0], word
+    m = re.search(_OTHER_SECRET, text)
+    return ("", m.group(0)) if m else None
+
+
+_before_keys = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    message_id = _IDS.pop((chat_id, text), None)
+    found = None if text.strip().startswith("/") else _find_key(text)
+    if found is None:
+        return _before_keys(token, chat_id, text, agent)
+    name, key = found
+    deleted = False
+    if message_id:
+        try:
+            tg.call(token, "deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+            deleted = True
+        except tg.TelegramError:
+            pass
+    if name:
+        from .provider_cmd import addkey_from_text
+        tg.send_message(token, chat_id, "🔑 %s কী পেয়েছি, যাচাই করছি..." % name)
+        reply = addkey_from_text("/addkey %s %s" % (name, key))
+    else:
+        reply = ("এটা গোপন কী মনে হচ্ছে, কিন্তু কোন সার্ভিসের তা বুঝিনি, তাই যোগ করিনি। "
+                 "AI কী হলে সার্ভিসের নামসহ আবার দিন, যেমন: mistral <কী>")
+    if not deleted:
+        reply += "\nআপনার কী-ওয়ালা মেসেজটা নিজে মুছে দিন।"
+    tg.send_message(token, chat_id, reply)
+
+
+# ALLOW_TASK: one button approves everything for the current task; notes are kept
+_ALL = set()
+_RISKY = re.compile(r"\b(rm|rmdir|unlink|delete\w*|remove\w*|drop)\b|--force|--hard|মুছ", re.I)
+
+
+def _approver(token, chat_id, uid, state):
+    def approver(tool, summary, level, reason):
+        if chat_id in _ALL and not _RISKY.search("%s %s" % (tool, summary)):
+            return True
+        tag = "⚠️ বিপজ্জনক! " if level == "danger" else ""
+        key = str(time.time_ns())[-12:]
+        text = "অনুমতি দরকার। %s%s\n%s: %s" % (tag, reason, tool, summary)
+        buttons = {"inline_keyboard": [
+            [{"text": "✅ হ্যাঁ", "callback_data": "y" + key},
+             {"text": "❌ না", "callback_data": "n" + key}],
+            [{"text": "✅✅ এই কাজের সব অনুমতি", "callback_data": "a" + key}]]}
+        if len(text) > 3500:
+            tg.send_message(token, chat_id, text[:-3500])
+        sent = _quiet(token, "sendMessage", {
+            "chat_id": chat_id, "text": text[-3500:], "reply_markup": buttons})
+        answer = None
+        deadline = time.time() + 120
+        while answer is None and time.time() < deadline:
+            try:
+                ups = tg.get_updates(token, state["offset"], 10)
+            except tg.TelegramError:
+                time.sleep(2)
+                continue
+            for u in ups:
+                state["offset"] = u["update_id"] + 1
+                q = u.get("callback_query")
+                m = u.get("message") or {}
+                if q and q.get("from", {}).get("id") == uid:
+                    _quiet(token, "answerCallbackQuery", {"callback_query_id": q["id"]})
+                    data = q.get("data", "")
+                    if data[1:] == key:
+                        answer = data[0]
+                elif m.get("from", {}).get("id") == uid and "text" in m:
+                    word = m["text"].strip().lower()
+                    answer = ("a" if word in ("সব", "all") else
+                              "y" if word in ("yes", "y", "হ্যাঁ") else "n")
+                if answer is not None:
+                    break
+        if sent:
+            _quiet(token, "editMessageReplyMarkup", {
+                "chat_id": chat_id, "message_id": sent["message_id"],
+                "reply_markup": {"inline_keyboard": []}})
+        if answer == "a":
+            _ALL.add(chat_id)
+        tg.send_message(token, chat_id, {
+            "y": "✅ অনুমতি দিয়েছেন", "a": "✅✅ এই কাজে আর জিজ্ঞেস করব না",
+            "n": "❌ বাতিল হয়েছে"}.get(answer, "⌛ উত্তর না পাওয়ায় বাতিল"))
+        return answer in ("y", "a")
+    from . import grants as _g
+    return _g.wrap("telegram", approver)
+
+
+def _note(text):
+    try:
+        path = config.HOME / "my_notes.txt"
+        config.HOME.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("%s  %s\n" % (time.strftime("%Y-%m-%d %H:%M"), " ".join(text.split())))
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+_before_notes = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    _ALL.discard(chat_id)
+    if not text.startswith("/") and _find_key(text) is None:
+        _note(text)
+    try:
+        return _before_notes(token, chat_id, text, agent)
+    finally:
+        _ALL.discard(chat_id)
+
+
+# SOURCE_RISKY: "allow all" never covers code changes
+_RISKY = re.compile(_RISKY.pattern + r"|AVA SOURCE", re.I)
+
+
+# WHATSAPP_CHAT: "whatsapp <number>" links WhatsApp from the Telegram chat
+_before_wa = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"^\s*whatsapp\s+(?:add\s+)?\+?(\d{10,15})\s*$", text, re.I)
+    if not m:
+        return _before_wa(token, chat_id, text, agent)
+    number = m.group(1)
+    if len(number) == 11 and number.startswith("01"):
+        number = "88" + number
+    cfg = config.load()
+    cfg["whatsapp"] = {"owner": number, "allowed": [number]}
+    config.save(cfg)
+    stamp = config.HOME / "whatsapp" / "last_pair"
+    if stamp.exists():
+        stamp.unlink()
+    tg.send_message(token, chat_id, "ঠিক আছে, ১ মিনিটের মধ্যে এখানে WhatsApp কোড পাঠাব।")
+
+
+# WA_CLOUD: add official WhatsApp Cloud API details from the Telegram chat
+import urllib.error
+import urllib.request
+
+_WA_FILE = config.HOME / "whatsapp" / "cloud.json"
+_WA_NAMES = {"token": "Access token", "id": "Phone number ID", "secret": "App Secret"}
+_WA_RULES = {"token": r"EAA[A-Za-z0-9]{50,}", "id": r"\d{10,20}", "secret": r"[0-9a-f]{32}"}
+
+
+def _wa_load():
+    try:
+        return json.loads(_WA_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _wa_save(data):
+    _WA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _WA_FILE.write_text(json.dumps(data))
+    os.chmod(_WA_FILE, 0o600)
+
+
+def _wa_verify(data):
+    req = urllib.request.Request(
+        "https://graph.facebook.com/v23.0/%s" % data["id"],
+        headers={"Authorization": "Bearer " + data["token"]})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            number = json.loads(r.read().decode()).get("display_phone_number", "?")
+        return "✅ যাচাই হয়েছে। AVA-র WhatsApp নম্বর: %s" % number
+    except urllib.error.HTTPError as e:
+        return "❌ Meta মানেনি (HTTP %s)। টোকেন বা ID আবার দিন।" % e.code
+    except (OSError, ValueError):
+        return "❌ Meta-র সাথে যোগাযোগ হয়নি। পরে 'wa status' লিখুন।"
+
+
+def _wa_status():
+    data = _wa_load()
+    lines = ["%s %s" % ("✅" if data.get(k) else "⬜", v) for k, v in _WA_NAMES.items()]
+    if data.get("token") and data.get("id"):
+        lines.append(_wa_verify(data))
+    return "\n".join(lines)
+
+
+_before_cloud = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    t = text.strip()
+    cmd = re.match(r"(?is)^(?:wa|whatsapp)\s+(token|id|secret|status)\b\s*:?\s*(.*)$", t)
+    if cmd:
+        kind, value = cmd.group(1).lower(), cmd.group(2).strip()
+    elif re.fullmatch(_WA_RULES["token"], t):
+        kind, value = "token", t
+    elif re.fullmatch(_WA_RULES["secret"], t):
+        kind, value = "secret", t
+    else:
+        return _before_cloud(token, chat_id, text, agent)
+    message_id = _IDS.pop((chat_id, text), None)
+    if kind == "status":
+        tg.send_message(token, chat_id, _wa_status())
+        return
+    note = ""
+    if kind != "id":
+        try:
+            tg.call(token, "deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+        except tg.TelegramError:
+            note = "\nআপনার মেসেজটা নিজে মুছে দিন।"
+    if not re.fullmatch(_WA_RULES[kind], value):
+        tg.send_message(token, chat_id,
+                        "%s ঠিক মনে হচ্ছে না, আবার কপি করে দিন।%s" % (_WA_NAMES[kind], note))
+        return
+    data = _wa_load()
+    data[kind] = value
+    _wa_save(data)
+    tg.send_message(token, chat_id, "সেভ হয়েছে।%s\n%s" % (note, _wa_status()))
+
+
+# WA_OWNER: whose WhatsApp number may command AVA
+_before_owner = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*wa\s+(owner|account)\s+\+?(\d{10,20})\s*$", text)
+    if not m:
+        return _before_owner(token, chat_id, text, agent)
+    kind, value = m.group(1).lower(), m.group(2)
+    if kind == "owner" and len(value) == 11 and value.startswith("01"):
+        value = "88" + value
+    data = _wa_load()
+    data[kind] = value
+    _wa_save(data)
+    tg.send_message(token, chat_id, "সেভ হয়েছে ✅")
+
+
+# GMAIL_FORM: connect Gmail by answering two questions in the chat
+_FORM = {}
+_RISKY = re.compile(_RISKY.pattern + r"|send email", re.I)
+
+
+def _gmail_connect(address, password):
+    import contextlib
+    import io
+    from . import email_config
+    old = email_config.load()
+    data = dict(email_config.PROVIDERS["gmail"], provider="gmail",
+                address=address, password=password)
+    email_config.save(data)
+    with contextlib.redirect_stdout(io.StringIO()):
+        failed = email_config.test_connection()
+    if not failed:
+        return True
+    if old:
+        email_config.save(old)
+    else:
+        email_config.EMAIL_FILE.unlink()
+    return False
+
+
+_before_gmail = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    t = text.strip()
+
+    def say(message):
+        tg.send_message(token, chat_id, message)
+
+    if re.fullmatch(r"(?i)(gmail|জিমেইল)(\s+(add|যোগ|যোগ করো|অ্যাড করো))?", t):
+        _FORM[chat_id] = {}
+        return say("📝 ধাপ ১/২: আপনার Gmail ঠিকানা লিখুন।\n(বন্ধ করতে: বাতিল)")
+    form = _FORM.get(chat_id)
+    if form is None:
+        return _before_gmail(token, chat_id, text, agent)
+    if t.lower() in ("বাতিল", "cancel", "/cancel"):
+        del _FORM[chat_id]
+        return say("বাতিল করা হলো।")
+    if "address" not in form:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", t):
+            return say("ঠিকানাটা ঠিক নয়। আবার লিখুন, অথবা লিখুন: বাতিল")
+        form["address"] = t
+        return say("📝 ধাপ ২/২: ১৬ অক্ষরের App Password দিন (আসল পাসওয়ার্ড নয়)।\n"
+                   "বানাতে: myaccount.google.com/apppasswords (আগে 2-Step Verification চালু থাকতে হবে)")
+    try:
+        tg.call(token, "deleteMessage",
+                {"chat_id": chat_id, "message_id": _IDS.pop((chat_id, text), None)})
+    except tg.TelegramError:
+        say("আপনার পাসওয়ার্ডের মেসেজটা নিজে মুছে দিন।")
+    password = "".join(t.split())
+    if not re.fullmatch(r"[A-Za-z]{16}", password):
+        return say("এটা App Password নয় (১৬টা অক্ষর হয়)। আবার দিন, অথবা লিখুন: বাতিল")
+    say("যাচাই করছি...")
+    if _gmail_connect(form["address"], password):
+        del _FORM[chat_id]
+        return say("✅ Gmail যুক্ত হয়েছে। এখন বলতে পারেন: শেষ ৫টা মেইল দেখাও")
+    say("❌ Gmail লগইন হয়নি। App Password আবার দিন, অথবা লিখুন: বাতিল")
+
+
+# GITHUB_AND_MEMORY: add a GitHub token from chat; remember a longer conversation
+_RealAgent = Agent
+
+
+def Agent(*args, **kwargs):
+    kwargs.setdefault("max_history", 100)
+    return _RealAgent(*args, **kwargs)
+
+
+_before_github = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.search(r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}", text)
+    if not m:
+        return _before_github(token, chat_id, text, agent)
+    try:
+        tg.call(token, "deleteMessage",
+                {"chat_id": chat_id, "message_id": _IDS.pop((chat_id, text), None)})
+        note = ""
+    except tg.TelegramError:
+        note = "\nটোকেনের মেসেজটা নিজে মুছে দিন।"
+    from .tools import github as tool
+    try:
+        user = tool.gh.whoami(m.group(0))
+    except Exception:
+        return tg.send_message(token, chat_id, "❌ টোকেনটা GitHub মানেনি।" + note)
+    cfg = config.load()
+    cfg["github"]["token"] = m.group(0)
+    config.save(cfg)
+    name = user.get("login", "") if isinstance(user, dict) else str(user)
+    tg.send_message(token, chat_id, "✅ GitHub যুক্ত হয়েছে: %s%s" % (name, note))
+
+
+# SKILL_CHAT: approve what AVA learned, from the chat
+_before_skills = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    from . import skill_learning as sl
+    t = text.strip()
+
+    def say(message):
+        tg.send_message(token, chat_id, message)
+
+    waiting = sl.pending_names()
+    m = re.fullmatch(r"(?i)(রাখো|approve|বাদ|reject)(\s+(\S+))?", t)
+    if m and waiting:
+        name = m.group(3) or waiting[-1]
+        if name in waiting:
+            keep = m.group(1).lower() in ("রাখো", "approve")
+            ok, why = (sl.approve if keep else sl.reject)(name)
+            if ok:
+                agent.set_language(agent.language)
+                return say(("✅ skill রাখা হলো: " if keep else "🗑️ বাদ দেওয়া হলো: ") + name)
+            return say("❌ হয়নি: " + why)
+    if t.lower() in ("skills pending", "শেখা"):
+        return say("অপেক্ষায় আছে:\n" + "\n".join(waiting) if waiting else "অপেক্ষায় কিছু নেই।")
+    result = _before_skills(token, chat_id, text, agent)
+    for name in sl.pending_names():
+        if name not in waiting:
+            body = sl._read_pending(name) or ""
+            say("🧠 নতুন কিছু শিখেছি:\n\n%s\n\nরাখতে লিখুন: রাখো %s\nবাদ দিতে: বাদ %s"
+                % (body[:2500], name, name))
+    return result
+
+
+# STORAGE_BOT: "storage <bot token>" sets the second bot that keeps knowledge
+_before_storage = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*storage\s+(\d{8,11}:[A-Za-z0-9_-]{35})\s*$", text)
+    if not m:
+        return _before_storage(token, chat_id, text, agent)
+    from . import knowledge
+    try:
+        tg.call(token, "deleteMessage",
+                {"chat_id": chat_id, "message_id": _IDS.pop((chat_id, text), None)})
+    except tg.TelegramError:
+        tg.send_message(token, chat_id, "টোকেনের মেসেজটা নিজে মুছে দিন।")
+    other = m.group(1)
+    if other == token:
+        return tg.send_message(token, chat_id, "❌ এটা চ্যাট বটের টোকেন। দ্বিতীয় বটেরটা দিন।")
+    try:
+        tg.send_message(other, chat_id, "✅ AVA-র জ্ঞান এখানে জমা হবে।")
+    except tg.TelegramError:
+        return tg.send_message(token, chat_id,
+                               "❌ আগে দ্বিতীয় বট খুলে Start চাপুন, তারপর আবার পাঠান।")
+    knowledge.set_bot(other, chat_id)
+    tg.send_message(token, chat_id, "✅ স্টোরেজ বট যুক্ত হয়েছে।")
+
+
+# COLLECT_CHAT: control the collector from the chat
+_before_collect = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*collect\s+(on|off|status|add)\b\s*(.*)$", text)
+    if not m:
+        return _before_collect(token, chat_id, text, agent)
+    from . import collector
+    word, rest = m.group(1).lower(), m.group(2).strip()
+    data = collector.state()
+    if word == "add" and rest:
+        data["extra"] = (data["extra"] + [rest[:100]])[-30:]
+    elif word in ("on", "off"):
+        data["on"] = word == "on"
+    collector.save_state(data)
+    tg.send_message(token, chat_id, "সংগ্রহ: %s\nআজ: %d/%d, মোট: %d পাতা\nআপনার বিষয়: %s" % (
+        "চালু ✅" if data["on"] else "বন্ধ ⏸️", data["count"], collector.DAILY,
+        data["total"], ", ".join(data["extra"]) or "নেই"))
+
+
+# SPEED_CHAT: "collect every 60" and "translate on/off"
+_before_speed = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*(?:collect\s+every\s+(\d+)|translate\s+(on|off))\s*$", text)
+    if not m:
+        return _before_speed(token, chat_id, text, agent)
+    from . import collector
+    data = collector.state()
+    if m.group(1):
+        data["every"] = max(collector.MIN_EVERY, int(m.group(1)))
+        reply = "✅ প্রতি %d সেকেন্ডে সংগ্রহ করব।" % data["every"]
+    else:
+        data["translate"] = m.group(2).lower() == "on"
+        reply = "✅ অনুবাদ " + ("চালু" if data["translate"] else "বন্ধ")
+    collector.save_state(data)
+    tg.send_message(token, chat_id, reply)
+
+
+# BOT_MESSAGES: never auto-answer other bots (prevents loops); remember what they say
+_updates_before_bots = tg.get_updates
+
+
+def _updates_without_bots(*args, **kwargs):
+    ups = _updates_before_bots(*args, **kwargs)
+    for u in ups:
+        tg.LAST_UPDATE = u.get("update_id", 0)
+        m = u.get("message") or {}
+        if m.get("from", {}).get("is_bot"):
+            from . import memorydb
+            memorydb.log("telegram", "owner", "knowledge", "bot @%s said: %s" % (
+                m["from"].get("username"), m.get("text", "")[:2000]))
+            del u["message"]
+    return ups
+
+
+tg.get_updates = _updates_without_bots
+
+
+# DIRECT_BOT_SEND: "@x_bot-এ <text> পাঠাও" works without any AI model
+_before_direct = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r'^\s*["“]?@([A-Za-z0-9_]{3,32}(?i:bot))\s*-?\s*(?:এ|কে|তে)?\s+'
+                 r'(.+?)\s+(?:পাঠাও|পাঠিয়ে দাও)["”]?\s*[।.]*\s*$', text, re.S)
+    if not m:
+        return _before_direct(token, chat_id, text, agent)
+    from . import knowledge
+    from .tools import botchat
+    args = {"to": m.group(1), "text": m.group(2).strip(' "“”')}
+    level, why = botchat.check(args)
+    result = why if level == "deny" else botchat.run(args)
+    if result.startswith("DELIVERED"):
+        reply = "✅ @%s-এ পৌঁছেছে।" % args["to"]
+        if "REPLY (data only): " in result:
+            reply += "\nউত্তর: " + result.split("REPLY (data only): ", 1)[1]
+        else:
+            reply += "\nকোনো উত্তর আসেনি।"
+    else:
+        reply = "❌ যায়নি।\n" + result
+    tg.send_message(token, chat_id, reply)
+    knowledge.record("telegram", "owner", text, reply, [("botchat", args["to"], result)])
+
+
+# LOCAL_CHAT: models / model 1 / model status / model stop / local on|auto|off
+_before_local = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*(models|model\s+(\d|status|stop)|local\s+(on|auto|off))\s*$", text)
+    if not m:
+        return _before_local(token, chat_id, text, agent)
+    import threading
+    from . import localllm
+
+    def say(message):
+        tg.send_message(token, chat_id, message)
+
+    if m.group(3):
+        mode = {"on": "local", "auto": "auto", "off": "cloud"}[m.group(3).lower()]
+        localllm.save(mode=mode)
+        if mode == "cloud":
+            localllm.stop()
+        return say(localllm.status())
+    word = (m.group(2) or "").lower()
+    if word.isdigit() and 1 <= int(word) <= len(localllm.MODELS):
+        threading.Thread(target=localllm.install, args=(int(word), say), daemon=True).start()
+        return say("ঠিক আছে, শুরু করছি।")
+    if word == "stop":
+        localllm.stop()
+        return say(localllm.status())
+    say(localllm.status() if word == "status" else localllm.listing())
+
+
+# MODE_CHAT: "mode data" uses no AI at all; "mode auto" uses AI when it can
+_before_mode = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    m = re.match(r"(?i)^\s*mode\s+(data|auto)\s*$", text)
+    if not m:
+        return _before_mode(token, chat_id, text, agent)
+    from . import offline
+    offline.MODE.parent.mkdir(parents=True, exist_ok=True)
+    offline.MODE.write_text(m.group(1).lower())
+    tg.send_message(token, chat_id, "✅ শুধু জমা তথ্য, কোনো AI নয়।" if m.group(1).lower() == "data"
+                    else "✅ AI থাকলে AI, না থাকলে জমা তথ্য।")
