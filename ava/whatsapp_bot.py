@@ -259,5 +259,35 @@ def main(argv=None):
     return 1
 
 
+
+# PAIR_TO_TELEGRAM: show the pairing code in the Telegram chat
+def _tell_owner(text):
+    from .providers import telegram as tg
+    t = config.load().get("telegram") or {}
+    for uid in t.get("allowed_user_ids") or []:
+        try:
+            tg.send_message(t.get("token"), uid, text)
+        except tg.TelegramError:
+            pass
+
+
+_plain_get = Bridge.get
+
+
+def _get(self, timeout):
+    ev = _plain_get(self, timeout)
+    if ev and ev.get("type") == "pair":
+        stamp = DIR / "last_pair"
+        if not stamp.exists() or time.time() - stamp.stat().st_mtime > 600:
+            stamp.touch()
+            _tell_owner("WhatsApp কোড: %s\nWhatsApp > Linked devices > Link a device > "
+                        "Link with phone number > কোডটা লিখুন।" % ev.get("code"))
+    elif ev and ev.get("type") == "status" and ev.get("msg") == "connected":
+        _tell_owner("✅ WhatsApp যুক্ত হয়েছে। নিজের নম্বরে মেসেজ দিয়ে কাজ বলুন।")
+    return ev
+
+
+Bridge.get = _get
+
 if __name__ == "__main__":
     sys.exit(main())
