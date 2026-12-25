@@ -286,3 +286,19 @@ def run(args, cwd=None):
         return "ERROR: unknown action"
     except (urllib.error.URLError, OSError, ValueError) as e:
         return "ERROR: %s" % e
+
+
+# KEEP_KNOWLEDGE: remember search results
+_plain_run = run
+
+
+def run(args, cwd=None):
+    result = _plain_run(args, cwd)
+    if str(args.get("action", "")).strip() == "search" and not str(result).startswith(
+            ("ERROR", "DENIED")):
+        try:
+            from .. import knowledge
+            knowledge.save(str(args.get("query", "")), str(result))
+        except Exception:
+            pass
+    return result
