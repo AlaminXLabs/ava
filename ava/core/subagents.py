@@ -120,3 +120,7 @@ class SubagentRunner:
         return "Subagent stopped: step limit reached. Partial findings:\n" + (
             self.history[-1].get("content", "")
         )
+
+
+# LENIENT_TOOL: accept a tool call even without the closing tag
+TOOL_RE = re.compile(r"<tool>\s*(\{.*\})", re.S)
