@@ -76,3 +76,12 @@ def record(source, who, asked, answer, steps):
             _WORKER.append(threading.Thread(target=_pump, daemon=True))
             _WORKER[0].start()
         _OUT.put((b, text))
+
+
+# CLEAN_RECORD
+_before_clean_record = record
+
+
+def record(source, who, asked, answer, steps):
+    from .clean import clean
+    _before_clean_record(source, who, asked, clean(answer, str(asked))[0], steps)
