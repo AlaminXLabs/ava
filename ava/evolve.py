@@ -127,3 +127,8 @@ def after_task(agent, answer):
     except Exception as e:
         agent._emit("could not learn from this task: %s" % str(e)[:100])
     return answer
+
+
+# LEARN_SOONER: learn after 3 real steps; never learn from helper (web) results
+MIN_STEPS = 3
+UNTRUSTED.add("subagent")
