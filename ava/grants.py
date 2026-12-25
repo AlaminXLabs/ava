@@ -121,3 +121,17 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# SOURCE_ALWAYS_ASKS: no standing permission covers code changes
+_plain_wrap = wrap
+
+
+def wrap(platform, approver):
+    plain = _plain_wrap(platform, approver)
+
+    def inner(tool, summary, level, reason):
+        if summary.startswith("AVA SOURCE"):
+            return approver(tool, summary, level, reason)
+        return plain(tool, summary, level, reason)
+    return inner
