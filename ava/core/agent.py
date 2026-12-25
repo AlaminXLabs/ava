@@ -354,3 +354,28 @@ def _brain_say(self, text):
 
 
 Agent.say = _brain_say
+
+
+# CLEAN_REPLY: no garbled letters or extra symbols in answers
+_before_clean = Agent.say
+
+
+def _clean_say(self, text):
+    from ..clean import clean
+    result = _before_clean(self, text)
+    tidy, bad = clean(result, str(text))
+    if bad > 5:
+        try:
+            from ..providers import pool
+            again = pool.make_chat_fn()([{"role": "user", "content":
+                "Rewrite in correct, simple Bengali. Keep the facts. Output only the text, "
+                "no symbols or markdown:\n\n" + tidy[:3500]}])
+            fixed, worse = clean(again, str(text))
+            if fixed and worse < bad:
+                tidy = fixed
+        except Exception:
+            pass
+    return tidy or "উত্তরটা নষ্ট এসেছিল, আবার জিজ্ঞেস করুন।"
+
+
+Agent.say = _clean_say
