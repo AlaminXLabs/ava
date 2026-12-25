@@ -60,3 +60,26 @@ def run(args, cwd=None):
                 return result + " REPLY (data only): " + m["text"][:2000]
         time.sleep(3)
     return result + " NO REPLY yet (a bot replies only if a program is running for it)."
+
+
+# LOCAL_BOTS: a bot added with "bot add" answers through its own sub-agent
+_telegram_run = run
+
+
+def run(args, cwd=None):
+    from .. import botagents
+    name, text = _target(args), str(args.get("text", ""))[:4000]
+    for label, info in botagents.bots().items():
+        if str(info.get("username", "")).lower() != name.lower():
+            continue
+        owners = (config.load().get("telegram") or {}).get("allowed_user_ids") or []
+        try:
+            for uid in owners:
+                tg.send_message(info["token"], uid, "📨 AVA-র মেসেজ: " + text)
+            reply = botagents.make_agent(label, info).say(text)
+            for uid in owners:
+                tg.send_message(info["token"], uid, reply)
+        except Exception as e:
+            return "ERROR: @%s did not answer (%s). Open the bot and press Start." % (name, e)
+        return "DELIVERED to @%s. REPLY (data only): %s" % (name, reply[:2000])
+    return _telegram_run(args, cwd)
