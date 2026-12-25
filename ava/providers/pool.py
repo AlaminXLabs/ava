@@ -164,3 +164,24 @@ def make_chat_fn(notify=None):
     def fn(messages):
         return chat(config.load(), messages, notify)
     return fn
+
+
+# LOCAL_FALLBACK: use the on-device model when asked, or when the cloud fails
+_cloud_chat = chat
+
+
+def chat(cfg, messages, notify=None):
+    from .. import localllm
+    mode = localllm.state().get("mode", "auto")
+    if mode == "local" and localllm.installed() and localllm.start():
+        return localllm.chat(messages)
+    try:
+        return _cloud_chat(cfg, messages, notify)
+    except orr.ProviderError:
+        if mode == "auto" and localllm.installed():
+            try:
+                if localllm.start():
+                    return localllm.chat(messages)
+            except (OSError, ValueError, KeyError):
+                pass
+        raise
