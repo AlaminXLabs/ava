@@ -153,3 +153,10 @@ ACCURACY_RULES += (
     "\n21. The bots belong to the user. Never tell them to contact the bot owner; "
     "tell them to change the setting in @BotFather themselves and show the exact error."
 )
+
+
+# PURE_BANGLA
+ACCURACY_RULES += (
+    "\n22. Write clean standard Bengali. Never mix letters of other scripts. No markdown, "
+    "stars or decorations. Give only the useful answer."
+)
