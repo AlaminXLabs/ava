@@ -85,3 +85,57 @@ def run(args, cwd=None):
         REGISTRY.refresh()
         return "deleted tool: " + name
     return "ERROR: unknown action"
+
+
+def _is_placeholder(code):
+    """True for fake tools that only hand their input back."""
+    import ast
+    if re.search(r"placeholder|dummy tool|not implemented", code, re.I):
+        return True
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    for f in tree.body:
+        if isinstance(f, ast.FunctionDef) and f.name == "run":
+            for n in ast.walk(f):
+                if isinstance(n, (ast.If, ast.For, ast.While, ast.Try, ast.With,
+                                  ast.BinOp, ast.Import, ast.ImportFrom,
+                                  ast.ListComp, ast.GeneratorExp, ast.Subscript)):
+                    return False
+                if isinstance(n, ast.Call):
+                    name = getattr(n.func, "attr", getattr(n.func, "id", ""))
+                    if name not in ("get", "str", "strip"):
+                        return False
+            return any(isinstance(n, ast.Name) and n.id == "args"
+                       for n in ast.walk(f))
+    return False
+
+
+_real_run = run
+
+
+def run(args, cwd=None):
+    if _s(args, "action") == "create" and _is_placeholder(str(args.get("code", ""))):
+        return ("ERROR: this is a placeholder tool that does no real work. "
+                "Write the real logic, or use an existing tool.")
+    return _real_run(args, cwd)
+
+
+# HYPHEN_FIX: tool names use _ instead of -
+def _fix_name(args):
+    old = _s(args, "name")
+    new = old.lower().replace("-", "_").replace(" ", "_")
+    if new == old:
+        return args
+    code = str(args.get("code", ""))
+    for quote in ("'", '"'):
+        code = code.replace(quote + old + quote, quote + new + quote)
+    return dict(args, name=new, code=code)
+
+
+_named_run = run
+
+
+def run(args, cwd=None):
+    return _named_run(_fix_name(args), cwd)
