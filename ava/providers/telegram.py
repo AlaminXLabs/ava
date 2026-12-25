@@ -76,3 +76,12 @@ def send_message(token, chat_id, text):
     text = text or "(empty)"
     for i in range(0, len(text), 4000):
         call(token, "sendMessage", {"chat_id": chat_id, "text": text[i:i + 4000]})
+
+
+# BUTTON_UPDATES: also receive button presses
+def get_updates(token, offset, timeout=30):
+    return call(token, "getUpdates", {
+        "offset": offset,
+        "timeout": timeout,
+        "allowed_updates": ["message", "callback_query"],
+    }, timeout=timeout + 15, tries=2)
