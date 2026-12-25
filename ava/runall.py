@@ -138,5 +138,51 @@ def main(argv=None):
     return run()
 
 
+
+# WHATSAPP_SERVICE: ava-run also starts WhatsApp
+_plain_services = services
+
+
+def services():
+    table = _plain_services()
+    wa = HOME / "whatsapp"
+    table["whatsapp"] = ([PY, "-m", "ava.whatsapp_bot", "run"],
+                         bool((config.load().get("whatsapp") or {}).get("owner"))
+                         and (wa / "node_modules").exists())
+    return table
+
+
+run.__defaults__ = (services,) + run.__defaults__[1:]
+
+
+# WA_CLOUD_SERVICE
+_before_cloud_services = run.__defaults__[0]
+
+
+def _cloud_services():
+    import shutil
+    from . import wa_cloud
+    table = _before_cloud_services()
+    table["wacloud"] = ([PY, "-m", "ava.wa_cloud"],
+                        wa_cloud.ready() and bool(shutil.which("cloudflared")))
+    return table
+
+
+run.__defaults__ = (_cloud_services,) + run.__defaults__[1:]
+
+
+# COLLECTOR_SERVICE
+_before_collector = run.__defaults__[0]
+
+
+def _collector_services():
+    from . import knowledge
+    table = _before_collector()
+    table["collector"] = ([PY, "-m", "ava.collector"], bool(knowledge.bot()))
+    return table
+
+
+run.__defaults__ = (_collector_services,) + run.__defaults__[1:]
+
 if __name__ == "__main__":
     sys.exit(main())
