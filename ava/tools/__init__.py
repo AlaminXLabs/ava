@@ -138,3 +138,9 @@ def describe():
     if skills:
         text += skills.prompt_block()
     return text
+
+
+from ..core import selfguard
+selfguard.install(BUILTIN)
+
+selfguard.open_source(BUILTIN)
