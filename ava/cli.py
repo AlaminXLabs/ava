@@ -256,6 +256,8 @@ def main():
         if len(a) > 1:
             print("Usage: ava run")
             return 1
+        from .channels import appchat
+        appchat.show(appchat.setup())
         from .runall import run
         return run()
 
@@ -284,6 +286,8 @@ def main():
     if a[0] == "provider":
         return cmd_provider(a[1:])
     if a[0] == "chat":
+        from .channels import appchat
+        appchat.start_with_agent()
         return cmd_chat()
     if a[0] == "lang":
         return cmd_lang(a[1:])
