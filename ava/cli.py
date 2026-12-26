@@ -269,6 +269,9 @@ def main():
         return cmd_publish(a[1:])
     if a[0] == "telegram":
         return cmd_telegram(a[1:])
+    if a[0] == "app":
+        from .channels import appchat
+        return appchat.command(a[1:])
     if a[0] == "email":
         if len(a) == 1 or a[1] in ("help", "--help"):
             print("Usage: ava email setup|status|test|remove")

@@ -1,5 +1,6 @@
 """AVA Chat: server for the Android app (users, bots, groups)."""
 import atexit
+import base64
 import contextlib
 import fcntl
 import hmac
@@ -8,6 +9,8 @@ import os
 import queue
 import re
 import secrets
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -20,9 +23,11 @@ from .. import config
 from ..core.channel import Channel, Incoming
 
 NAME = "appchat"
-DESCRIPTION = "Android chat app (users, bots, groups)"
+APK_LINK = "https://github.com/AlaminXLabs/ava/releases/latest/download/AvaChat.apk"
+DESCRIPTION = "AVA Chat Android app, install: " + APK_LINK
+URL_FILE = config.HOME / "appchat_url.txt"
 HELP = ("add user NAME | add bot NAME ROLE | group NAME [members] | "
-        "join GROUP NAME | remove NAME | list")
+        "channel NAME [members] | join GROUP NAME | remove NAME | list")
 
 
 @contextlib.contextmanager
@@ -66,7 +71,7 @@ def admin(line, show_keys=True):
                     n, "Key: " + users[n]["key"] if show_keys else "Key: see list in the app.")
             users[n] = {"type": "bot", "role": " ".join(a[3:]) or "general help"}
             return "Bot %s added." % n
-        if cmd == "group" and len(a) >= 2:
+        if cmd in ("group", "channel") and len(a) >= 2:
             n = a[1].lower()
             if bad(n):
                 return "Group name must be new: a-z 0-9 _"
@@ -74,8 +79,9 @@ def admin(line, show_keys=True):
             unknown = [m for m in members if m not in users and m != "ava"]
             if unknown:
                 return "Unknown: " + ", ".join(unknown)
-            groups[n] = {"members": sorted(set(members + ["owner", "ava"]))}
-            return "Group %s created." % n
+            groups[n] = {"members": sorted(set(members + ["owner", "ava"])),
+                         "channel": cmd == "channel"}
+            return "%s %s created." % (cmd.title(), n)
         if cmd == "join" and len(a) == 3:
             g, m = a[1].lower(), a[2].lower()
             if g not in groups or (m not in users and m != "ava"):
@@ -131,6 +137,8 @@ class AppChannel(Channel):
         self.owner_key = owner_key
         self.inbox = queue.Queue()
         self.waiting = set()   # chats where an approval question is open
+        self.status = {}       # chat -> (what is happening, time)
+        self.seen = {}         # user -> time of last request
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -161,6 +169,7 @@ class AppChannel(Channel):
                 uid = self.who()
                 if not uid:
                     return self.reply(401, {"error": "Wrong key"})
+                outer.seen[uid] = time.time()
                 if url.path == "/chats":
                     return self.reply(200, outer.chats(uid))
                 if url.path == "/messages":
@@ -170,8 +179,15 @@ class AppChannel(Channel):
                     with db() as d:
                         if not can_see(d, uid, chat):
                             return self.reply(403, {"error": "Not allowed"})
-                        out = [m for m in d["msgs"].get(chat, []) if m["id"] > after]
-                    return self.reply(200, {"messages": out})
+                        items = d["msgs"].get(chat, [])
+                        out = [m for m in items if m["id"] > after]
+                        marks = d.get("read", {}).get(chat, {})
+                        read = max([v for k, v in marks.items() if k != uid] or [0])
+                        info = outer.info(d, uid, chat)
+                    if items:
+                        outer.mark_read(chat, uid)
+                    info.update(messages=out, read=read)
+                    return self.reply(200, info)
                 self.reply(404, {"error": "Not found"})
 
             def do_POST(self):
@@ -196,6 +212,9 @@ class AppChannel(Channel):
                 with db(save=True) as d:
                     if not can_see(d, uid, chat):
                         return self.reply(403, {"error": "Not allowed"})
+                    if (uid != "owner" and chat.startswith("g:")
+                            and d["groups"][chat[2:]].get("channel")):
+                        return self.reply(403, {"error": "Only the owner can post in a channel"})
                     add_message(d, chat, uid, text)
                 outer.route(uid, chat, text)
                 self.reply(200, {"ok": True})
@@ -203,6 +222,40 @@ class AppChannel(Channel):
         self.server = ThreadingHTTPServer((host, int(port)), H)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def set_status(self, chat, text):
+        if text:
+            self.status[chat] = (text, time.time())
+        else:
+            self.status.pop(chat, None)
+
+    def mark_read(self, chat, who):
+        """Remember the last message this person, bot or AVA has seen."""
+        with db() as d:
+            items = d["msgs"].get(chat)
+            if not items or d.get("read", {}).get(chat, {}).get(who) == items[-1]["id"]:
+                return
+        with db(save=True) as d:
+            items = d["msgs"].get(chat)
+            if items:
+                d.setdefault("read", {}).setdefault(chat, {})[who] = items[-1]["id"]
+
+    def info(self, d, uid, chat):
+        """Live state of one chat: status text, online, member count."""
+        text, since = self.status.get(chat, ("", 0))
+        if time.time() - since > 600:
+            text = ""
+        if chat.startswith("g:"):
+            members = d["groups"].get(chat[2:], {}).get("members", [])
+            return {"status": text, "online": True, "members": len(members)}
+        other = next((x for x in chat[3:].split("|") if x != uid), uid)
+        online = (other == "ava" or d["users"].get(other, {}).get("type") == "bot"
+                  or time.time() - self.seen.get(other, 0) < 20)
+        return {"status": text, "online": online, "members": 0}
+
+    def typing(self, chat):
+        self.mark_read(chat, "ava")
+        self.set_status(chat, "👀 পড়েছে, ভাবছে…")
 
     def chats(self, uid):
         with db() as d:
@@ -217,14 +270,22 @@ class AppChannel(Channel):
             out = []
             for cid, title, kind in ids:
                 last = d["msgs"].get(cid, [])[-1:]
-                out.append({"id": cid, "title": title, "type": kind,
-                            "last": last[0]["text"][:60] if last else "",
-                            "ts": last[0]["ts"] if last else 0})
+                item = self.info(d, uid, cid)
+                item.update(id=cid, title=title, type=kind,
+                            last=last[0]["text"][:60] if last else "",
+                            ts=last[0]["ts"] if last else 0)
+                out.append(item)
         out.sort(key=lambda c: -c["ts"])
         return {"me": uid, "owner": uid == "owner", "chats": out}
 
     def route(self, uid, chat, text):
         """Decide whether AVA or a bot should answer this message."""
+        order = re.match(r"(?is)\s*(?:@ava\s+)?/(talk|stop)\b(.*)", text)
+        if order and uid == "owner":
+            from . import _talk
+            reply = (_talk.start(chat, order.group(2)) if order.group(1).lower() == "talk"
+                     else _talk.stop(chat))
+            return self.send(chat, reply)
         with db() as d:
             if chat.startswith("g:"):
                 members = d["groups"][chat[2:]]["members"]
@@ -236,10 +297,13 @@ class AppChannel(Channel):
         words = [w.lower() for w in words]
         if uid == "owner" and chat in self.waiting:
             self.waiting.discard(chat)
+            self.set_status(chat, "⏳ কাজ করছে…")
             return self.inbox.put(Incoming(uid, chat, text, uid, not group))
         if "ava" in members and (not group or "ava" in words):
             clean = re.sub(r"(?i)@ava\b", "", text).strip()
             if clean:
+                if not clean.startswith("/"):
+                    self.set_status(chat, "⏳ পৌঁছেছে, অপেক্ষায়…")
                 self.inbox.put(Incoming(uid, chat, clean, uid, not group))
         for name, info in bots.items():
             if not group or name in words:
@@ -256,6 +320,8 @@ class AppChannel(Channel):
             mine = m["from"] == name
             msgs.append({"role": "assistant" if mine else "user",
                          "content": m["text"] if mine else m["from"] + ": " + m["text"]})
+        self.mark_read(chat, name)
+        self.set_status(chat, "✍️ %s লিখছে…" % name)
         try:
             answer = str(pool.make_chat_fn()(msgs))
         except Exception as e:
@@ -263,6 +329,7 @@ class AppChannel(Channel):
         with db(save=True) as d:
             if can_see(d, name, chat):
                 add_message(d, chat, name, answer)
+        self.set_status(chat, "")
 
     def poll(self, timeout):
         try:
@@ -276,24 +343,116 @@ class AppChannel(Channel):
     def send(self, chat, text):
         if text.startswith("Approval needed."):
             self.waiting.add(chat)
-        elif text.startswith("No reply"):
-            self.waiting.discard(chat)
+            self.set_status(chat, "✋ আপনার অনুমতির অপেক্ষায়")
+        elif text.startswith("[tool] "):
+            self.set_status(chat, "🔧 " + " ".join(text[7:].split())[:60])
+        else:
+            self.set_status(chat, "")
+            if text.startswith("No reply"):
+                self.waiting.discard(chat)
+        self.mark_read(chat, "ava")
         with db(save=True) as d:
             add_message(d, chat, "ava", text)
+
+
+def public_url():
+    try:
+        return URL_FILE.read_text().strip()
+    except OSError:
+        return ""
+
+
+def publish_url(url):
+    """Write the current address to the 'app-url' branch of your repo, so the
+    app can always find the server with the same text: github:USER/ava"""
+    from ..providers import github as gh
+    g = config.load().get("github") or {}
+    token = g.get("token")
+    if not token:
+        print("appchat: run 'ava github' to get a permanent app address", flush=True)
+        return
+    repo = "/repos/%s/ava" % g["user"]
+    try:
+        try:
+            gh._request(token, "GET", repo + "/git/ref/heads/app-url")
+        except gh.GitHubError:
+            main = gh._request(token, "GET", repo)["default_branch"]
+            sha = gh._request(token, "GET", repo + "/git/ref/heads/" + main)["object"]["sha"]
+            gh._request(token, "POST", repo + "/git/refs",
+                        {"ref": "refs/heads/app-url", "sha": sha})
+        body = {"message": "AVA Chat address", "branch": "app-url",
+                "content": base64.b64encode(url.encode()).decode()}
+        try:
+            body["sha"] = gh._request(
+                token, "GET", repo + "/contents/app_url.txt?ref=app-url")["sha"]
+        except gh.GitHubError:
+            pass
+        gh._request(token, "PUT", repo + "/contents/app_url.txt", body)
+        print("appchat: permanent app address: github:%s/ava" % g["user"], flush=True)
+    except (gh.GitHubError, KeyError) as e:
+        print("appchat: could not save the address on GitHub: %s" % e, flush=True)
+
+
+def start_tunnel(port, sec):
+    """A public https address: your own domain, or a free quick tunnel."""
+    if not shutil.which("cloudflared"):
+        print("appchat: cloudflared not found. Run: pkg install cloudflared", flush=True)
+        return
+    own = sec.get("tunnel_token")
+    args = ["run", "--token", own] if own else ["--url", "http://127.0.0.1:%d" % port]
+    proc = subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate"] + args,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            universal_newlines=True)
+    if own:
+        URL_FILE.write_text(sec.get("domain", ""))
+
+    def pump():
+        for line in proc.stdout:
+            m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line)
+            if m:
+                URL_FILE.write_text(m.group(0))
+                print("appchat: internet address %s" % m.group(0), flush=True)
+                try:
+                    from ..wa_cloud import tell   # also sends it to your Telegram
+                    tell("AVA Chat: " + m.group(0))
+                except Exception:
+                    pass
+                publish_url(m.group(0))
+        URL_FILE.unlink() if URL_FILE.exists() else None
+
+    def stop():
+        proc.terminate()
+        if URL_FILE.exists():
+            URL_FILE.unlink()
+
+    atexit.register(stop)
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+    threading.Thread(target=pump, daemon=True).start()
 
 
 def create(cfg):
     key = str(cfg.get("token", ""))
     if len(key) < 16:
-        raise ValueError("first run: python -m ava.channels.appchat init")
-    return AppChannel(key, cfg.get("host", "127.0.0.1"), cfg.get("port", 8788))
+        raise ValueError("first run: ava app setup")
+    ch = AppChannel(key, cfg.get("host", "127.0.0.1"), cfg.get("port", 8788))
+    if cfg.get("tunnel"):
+        start_tunnel(ch.port, cfg)
+    from . import _talk
+    _talk.run_forever(ch)
+    return ch
+
+
+def store(sec):
+    cfg = config.load()
+    chans = dict(cfg.get("channels") or {})
+    chans[NAME] = sec
+    cfg["channels"] = chans
+    config.save(cfg)
 
 
 def setup():
     """Create the app settings once; anything already set is kept."""
-    cfg = config.load()
-    chans = dict(cfg.get("channels") or {})
-    old = dict(chans.get(NAME) or {})
+    old = dict((config.load().get("channels") or {}).get(NAME) or {})
     sec = dict(old)
     sec.setdefault("token", secrets.token_urlsafe(24))
     sec.setdefault("host", "0.0.0.0")
@@ -302,9 +461,7 @@ def setup():
     sec.setdefault("owner_ids", ["owner"])
     sec.setdefault("public", True)
     if sec != old:
-        chans[NAME] = sec
-        cfg["channels"] = chans
-        config.save(cfg)
+        store(sec)
     return sec
 
 
@@ -318,6 +475,9 @@ def show(sec):
         except OSError:
             pass
     print("AVA Chat app")
+    print("  Install     : %s" % APK_LINK)
+    if public_url():
+        print("  Internet    : %s" % public_url())
     print("  This device : http://127.0.0.1:%s" % sec["port"])
     if ip != "127.0.0.1":
         print("  Same Wi-Fi  : http://%s:%s" % (ip, sec["port"]))
@@ -332,13 +492,80 @@ def start_with_agent():
     try:
         socket.create_connection(("127.0.0.1", int(sec["port"])), 1).close()
     except OSError:
+        if URL_FILE.exists():
+            URL_FILE.unlink()
         with open(str(config.HOME / "appchat.log"), "a") as log:
             proc = subprocess.Popen(
                 [sys.executable, "-m", "ava.gateway", "run", NAME],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 start_new_session=True)
         atexit.register(proc.terminate)
+        if sec.get("tunnel") and shutil.which("cloudflared"):
+            print("Cloudflare address...")
+            for _ in range(60):
+                if public_url():
+                    break
+                time.sleep(0.5)
     show(sec)
+
+
+def stop_server():
+    if shutil.which("pkill"):
+        subprocess.run(["pkill", "-f", "ava.gateway run " + NAME])
+
+
+def yes(question):
+    try:
+        return input(question + " (y/n): ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def command(args):
+    """ava app setup | run | link | remove"""
+    sub = args[0] if args else ""
+    if sub == "setup":
+        from .. import grants
+        sec = setup()
+        sec["enabled"] = True
+        grants.setup_prompt(NAME)
+        print("\nInstall the app: " + APK_LINK)
+        # Cloudflare is asked last
+        sec["tunnel"] = yes("\nUse Cloudflare so the app works from anywhere?")
+        sec["host"] = "127.0.0.1" if sec["tunnel"] else "0.0.0.0"
+        if sec["tunnel"] and not shutil.which("cloudflared") and shutil.which("pkg"):
+            subprocess.run(["pkg", "install", "-y", "cloudflared"])
+        if sec["tunnel"] and not shutil.which("cloudflared"):
+            print("cloudflared is not installed. Install it, then start AVA.")
+        store(sec)
+        stop_server()
+        show(sec)
+        print("Now start: ava chat  (or: ava run)")
+        return 0
+    if sub == "domain" and len(args) == 3 and args[1].startswith("https://"):
+        sec = setup()
+        sec.update(enabled=True, tunnel=True, host="127.0.0.1",
+                   domain=args[1], tunnel_token=args[2])
+        store(sec)
+        stop_server()
+        print("Saved. Permanent address: " + args[1])
+        return 0
+    if sub == "run":
+        from ..gateway import cmd_run
+        show(setup())
+        return cmd_run([NAME])
+    if sub == "link":
+        show(setup())
+        return 0
+    if sub == "remove":
+        sec = setup()
+        sec.update(enabled=False, tunnel=False)
+        store(sec)
+        stop_server()
+        print("AVA Chat app turned off.")
+        return 0
+    print("Use: ava app setup | run | link | domain https://ADDRESS TUNNEL_TOKEN | remove")
+    return 0 if not sub else 1
 
 
 def main():
