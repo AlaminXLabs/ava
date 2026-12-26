@@ -109,26 +109,20 @@ def publish(cfg, name="ava", on_progress=None):
 
 
 def cmd_publish(args):
-    cfg = config.load()
-    name = args[0] if args else "ava"
-    if not cfg["github"]["token"]:
-        print("Run first: ava github")
-        return 1
-    files = collect()
-    print("Will upload %d files to PUBLIC repo %s/%s:" % (
-        len(files), cfg["github"]["user"], name))
-    for rel, _ in files:
-        print("  " + rel)
-    bad = find_secrets(files, cfg)
-    if bad:
-        print("ABORTED: possible secrets in:", ", ".join(bad))
-        return 1
-    if input("\nType 'yes' to publish publicly: ").strip().lower() != "yes":
-        print("Cancelled.")
+    """ava publish [yes]: commit and push the changed source files."""
+    from . import push_changes as p
+    if not (Path(p.TOP) / ".git").exists():
+        for spot in (Path.cwd(), Path.home() / "ava", Path.home() / "downloads" / "ava"):
+            if (spot / ".git").exists() and (spot / "ava" / "publish.py").exists():
+                p.TOP = str(spot)
+                break
+    text = p.plan()
+    print(text.replace("publish yes", "yes"))
+    if not text.startswith("আপলোড হবে"):
         return 0
-    try:
-        print(publish(cfg, name, on_progress=print))
-    except gh.GitHubError as e:
-        print("Error:", e)
-        return 1
-    return 0
+    if args[:1] != ["yes"] and input("> ").strip().lower() != "yes":
+        print("বাতিল।")
+        return 0
+    result = p.push()
+    print(result)
+    return 0 if result.startswith("✅") else 1

@@ -107,7 +107,11 @@ def push():
     os.environ["GIT_CONFIG_KEY_0"] = "http.extraHeader"
     os.environ["GIT_CONFIG_VALUE_0"] = "Authorization: Basic " + auth
     try:
-        sent = git("push", "origin", "HEAD", timeout=180)
+        sent = git("pull", "--rebase", "--autostash", timeout=180)
+        if sent.returncode:
+            git("rebase", "--abort")
+        else:
+            sent = git("push", "origin", "HEAD", timeout=180)
     finally:
         for key in ("COUNT", "KEY_0", "VALUE_0"):
             os.environ.pop("GIT_CONFIG_" + key, None)

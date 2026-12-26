@@ -58,13 +58,14 @@ def admin(line, show_keys=True):
         users, groups = d["users"], d["groups"]
 
         def bad(n):
-            return (not re.fullmatch(r"[a-z0-9_]{2,20}", n) or n in ("ava", "owner")
+            return (not re.fullmatch(r"[^\s|@:/#?&,.!।]{2,30}", n)
+                    or n in ("ava", "owner", "botfather", "groupfather")
                     or n in users or n in groups)
 
         if cmd == "add" and len(a) >= 3 and a[1] in ("user", "bot"):
             n = a[2].lower()
             if bad(n):
-                return "Name must be new, 2-20 characters: a-z 0-9 _"
+                return "নামটা নতুন হতে হবে, ২-৩০ অক্ষর, ফাঁকা জায়গা ছাড়া"
             if a[1] == "user":
                 users[n] = {"type": "user", "key": secrets.token_urlsafe(18)}
                 return "User %s added. %s" % (
@@ -74,7 +75,7 @@ def admin(line, show_keys=True):
         if cmd in ("group", "channel") and len(a) >= 2:
             n = a[1].lower()
             if bad(n):
-                return "Group name must be new: a-z 0-9 _"
+                return "গ্রুপের নামটা নতুন হতে হবে"
             members = [m.lower() for m in a[2:]]
             unknown = [m for m in members if m not in users and m != "ava"]
             if unknown:
@@ -119,7 +120,9 @@ def can_see(d, uid, chat):
         return False
     p = chat[3:].split("|")
     return (len(p) == 2 and uid in p and chat == dm(*p)
-            and all(x in ("owner", "ava") or x in d["users"] for x in p))
+            and (uid == "owner" or not {"botfather", "groupfather"} & set(p))
+            and all(x in ("owner", "ava", "botfather", "groupfather")
+                    or x in d["users"] for x in p))
 
 
 def add_message(d, chat, sender, text):
@@ -165,6 +168,9 @@ class AppChannel(Channel):
 
             def do_GET(self):
                 url = urlparse(self.path)
+                from . import calls
+                if calls.http(self, url, False):
+                    return
                 q = {k: v[0] for k, v in parse_qs(url.query).items()}
                 uid = self.who()
                 if not uid:
@@ -191,6 +197,9 @@ class AppChannel(Channel):
                 self.reply(404, {"error": "Not found"})
 
             def do_POST(self):
+                from . import calls
+                if calls.http(self, urlparse(self.path), True):
+                    return
                 try:
                     n = int(self.headers.get("Content-Length", "0"))
                     if not 0 < n <= 20000:
@@ -249,7 +258,7 @@ class AppChannel(Channel):
             members = d["groups"].get(chat[2:], {}).get("members", [])
             return {"status": text, "online": True, "members": len(members)}
         other = next((x for x in chat[3:].split("|") if x != uid), uid)
-        online = (other == "ava" or d["users"].get(other, {}).get("type") == "bot"
+        online = (other in ("ava", "botfather", "groupfather") or d["users"].get(other, {}).get("type") == "bot"
                   or time.time() - self.seen.get(other, 0) < 20)
         return {"status": text, "online": online, "members": 0}
 
@@ -263,6 +272,8 @@ class AppChannel(Channel):
             for n, v in d["users"].items():
                 if n != uid:
                     ids.append((dm(uid, n), n, v["type"]))
+            if uid == "owner":
+                ids += [(dm(uid, f), f, "father") for f in ("botfather", "groupfather")]
             if uid != "owner":
                 ids.append((dm(uid, "owner"), "owner", "user"))
             ids += [("g:" + n, n, "group") for n, v in d["groups"].items()
@@ -280,6 +291,11 @@ class AppChannel(Channel):
 
     def route(self, uid, chat, text):
         """Decide whether AVA or a bot should answer this message."""
+        from . import calls, fathers
+        if fathers.handle(self, uid, chat, text):
+            return
+        if text.strip().lower() == "/call":
+            return calls.start(self, chat)
         order = re.match(r"(?is)\s*(?:@ava\s+)?/(talk|stop)\b(.*)", text)
         if order and uid == "owner":
             from . import _talk
@@ -293,7 +309,9 @@ class AppChannel(Channel):
                 members = [x for x in chat[3:].split("|") if x != uid]
             bots = {n: v for n, v in d["users"].items() if v["type"] == "bot" and n in members}
         group = chat.startswith("g:")
-        words = re.findall(r"@([A-Za-z0-9_]+)", text)
+        if d["users"].get(uid, {}).get("type") == "bot":
+            return
+        words = re.findall(r"@([^\s|@:/#?&,.!।]+)", text)
         words = [w.lower() for w in words]
         if uid == "owner" and chat in self.waiting:
             self.waiting.discard(chat)
@@ -306,6 +324,8 @@ class AppChannel(Channel):
                     self.set_status(chat, "⏳ পৌঁছেছে, অপেক্ষায়…")
                 self.inbox.put(Incoming(uid, chat, clean, uid, not group))
         for name, info in bots.items():
+            if info.get("external"):
+                continue
             if not group or name in words:
                 threading.Thread(target=self.bot_reply, args=(name, info, chat),
                                  daemon=True).start()
