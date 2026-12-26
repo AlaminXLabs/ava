@@ -11,7 +11,7 @@ ROOMS = {}
 LOCK = threading.Lock()
 
 
-def start(ch, chat):
+def start(ch, chat, who):
     token = secrets.token_urlsafe(16)
     with LOCK:
         for old in [t for t, r in ROOMS.items() if time.time() - r["at"] > 3600]:
@@ -19,7 +19,9 @@ def start(ch, chat):
         ROOMS[token] = {"at": time.time(), "items": []}
     url = A.public_url()
     note = "" if url else "\n(অন্য ফোনে কল করতে Cloudflare চালু থাকতে হবে)"
-    ch.send(chat, "📞 কল: %s/call?t=%s%s" % (url or "http://127.0.0.1:%d" % ch.port, token, note))
+    text = "📞 কল: %s/call?t=%s%s" % (url or "http://127.0.0.1:%d" % ch.port, token, note)
+    with A.db(save=True) as d:
+        A.add_message(d, chat, who, text)
 
 
 def http(h, url, post):

@@ -284,6 +284,9 @@ class AppChannel(Channel):
                 item = self.info(d, uid, cid)
                 item.update(id=cid, title=title, type=kind,
                             last=last[0]["text"][:60] if last else "",
+                            mid=last[0]["id"] if last else 0,
+                            sender=last[0]["from"] if last else "",
+                            text=last[0]["text"][:1000] if last else "",
                             ts=last[0]["ts"] if last else 0)
                 out.append(item)
         out.sort(key=lambda c: -c["ts"])
@@ -295,7 +298,7 @@ class AppChannel(Channel):
         if fathers.handle(self, uid, chat, text):
             return
         if text.strip().lower() == "/call":
-            return calls.start(self, chat)
+            return calls.start(self, chat, uid)
         order = re.match(r"(?is)\s*(?:@ava\s+)?/(talk|stop)\b(.*)", text)
         if order and uid == "owner":
             from . import _talk
