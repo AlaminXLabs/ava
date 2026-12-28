@@ -38,3 +38,28 @@ def wrap(original):
             return name, call, None
         return original(reply)
     return parse
+
+
+# ------------------------------------------------ FIX: <|tool_call|> text must run, not show in chat
+CALL_TAG = re.compile(r"<\|?/?tool_call[^>]*>")
+
+
+def _wrap_tagged(original):
+    inner = _plain_wrap(original)
+
+    def parse(reply):
+        text = reply.strip()
+        if not CALL_TAG.match(text):
+            return inner(reply)
+        at = text.find("{")
+        call = _decode(text, at) if at >= 0 else None
+        if call:
+            if call.get("name") in tools.REGISTRY and isinstance(call.get("args"), dict):
+                return call["name"], call["args"], None
+            if call.get("action") == "generate" and call.get("prompt"):
+                return "image", call, None
+        return None, None, "bad"  # the model is told to write the call again, correctly
+    return parse
+
+
+_plain_wrap, wrap = wrap, _wrap_tagged

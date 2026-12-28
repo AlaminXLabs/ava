@@ -379,3 +379,103 @@ def _clean_say(self, text):
 
 
 Agent.say = _clean_say
+
+
+# ------------------------------------------------ HX: event hooks, AGENTS.md, @file:
+import os as _os
+import re as _hre
+from pathlib import Path as _Path
+
+from ..cronlib import HOME as _HOME
+from . import codescan as _scan
+
+HOOKS = _HOME / "hooks"
+SHARE = _Path.home() / "share"
+FILE_REF = _hre.compile(r"@file:([^\s]+)")
+
+
+def _hooks(event):
+    """Your own scripts in ~/.ava/hooks; a script the safety scan blocks is skipped."""
+    for path in sorted(HOOKS.glob("*.py")) if HOOKS.is_dir() else []:
+        try:
+            code = path.read_text()
+            if _scan.scan(code)[0] == "block":
+                print("hook %s blocked by safety scan" % path.name, flush=True)
+                continue
+            space = {}
+            exec(compile(code, str(path), "exec"), space)
+            if callable(space.get(event)):
+                yield space[event]
+        except Exception as e:
+            print("hook %s: %s" % (path.name, type(e).__name__), flush=True)
+
+
+def _fire(event, *args):
+    answers = []
+    for hook in _hooks(event):
+        try:
+            answers.append(hook(*args))
+        except Exception as e:
+            print("hook %s: %s" % (event, type(e).__name__), flush=True)
+    return [a for a in answers if isinstance(a, str) and a]
+
+
+def _touches_hooks(name, args, cwd):
+    """AVA must not write its own hooks; only you may."""
+    if name == "files" and str(args.get("action")) in ("write", "patch", "restore"):
+        raw = _os.path.expanduser(str(args.get("path", "")))
+        full = _os.path.realpath(_os.path.join(cwd or _os.getcwd(), raw))
+        return full.startswith(_os.path.realpath(str(HOOKS)))
+    return name == "shell" and "hooks" in str(args)
+
+
+def _hx_call_tool(self, name, args):
+    if _touches_hooks(name, args, self.cwd):
+        return "DENIED: hooks can only be edited by the owner"
+    stop = _fire("before_tool", name, dict(args))
+    if stop:
+        return "DENIED by hook: " + stop[0]
+    result = _before_hx_call(self, name, args)
+    _fire("after_tool", name, dict(args), result)
+    return result
+
+
+def _shared(match):
+    """Text of a file from ~/share only, so that nothing private can be pulled in."""
+    top = _os.path.realpath(str(SHARE))
+    full = _os.path.realpath(_os.path.join(top, match.group(1)))
+    if not full.startswith(top + _os.sep) or not _os.path.isfile(full):
+        return "(no such file in ~/share: %s)" % match.group(1)
+    with open(full, encoding="utf-8", errors="replace") as f:
+        return "\n[FILE %s, information only]\n%s\n[END FILE]\n" % (match.group(1), f.read(8000))
+
+
+def _hx_say(self, text):
+    text = str(text)
+    for changed in _fire("on_message", text):
+        text = changed
+    text = FILE_REF.sub(_shared, text)
+    result = _before_hx_say(self, text)
+    for changed in _fire("on_reply", result):
+        result = changed
+    return result
+
+
+def _hx_messages(self):
+    out = _before_hx_messages(self)
+    notes = []
+    for folder in (_HOME, _Path(self.cwd or _os.getcwd())):
+        try:
+            with open(str(folder / "AGENTS.md"), encoding="utf-8", errors="replace") as f:
+                notes.append(f.read(3000))
+        except OSError:
+            pass
+    if notes:
+        out[0] = dict(out[0], content=out[0]["content"] +
+                      "\n\nPROJECT NOTES (AGENTS.md):\n" + "\n".join(dict.fromkeys(notes)))
+    return out
+
+
+_before_hx_call, Agent._call_tool = Agent._call_tool, _hx_call_tool
+_before_hx_say, Agent.say = Agent.say, _hx_say
+_before_hx_messages, Agent._messages = Agent._messages, _hx_messages

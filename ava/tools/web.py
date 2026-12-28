@@ -302,3 +302,35 @@ def run(args, cwd=None):
         except Exception:
             pass
     return result
+
+
+# ------------------------------------------------ FIX: two more free search sources
+def _feed(url, query, limit):
+    body, _ = _fetch(url)
+    rows = []
+    for it in ET.fromstring(body).iter("item"):
+        rows.append(((it.findtext("title") or "").strip(), (it.findtext("link") or "").strip(),
+                     _plain(it.findtext("description") or "")[:200]))
+    return rows[:limit]
+
+
+def _search_more(query, limit):
+    result = _plain_search(query, limit)
+    if not result.startswith("ERROR"):
+        return result
+    bn = re.search("[\u0980-\u09FF]", query) is not None
+    loc = "hl=bn&gl=BD&ceid=BD:bn" if bn else "hl=en&gl=BD&ceid=BD:en"
+    for name, url in (("bing-rss", "https://www.bing.com/search?format=rss&q=" + quote(query)),
+                      ("google-news", "https://news.google.com/rss/search?q=%s&%s" % (quote(query), loc))):
+        try:
+            rows = _feed(url, query, limit)
+        except (urllib.error.URLError, OSError, ValueError, ET.ParseError):
+            continue
+        if rows:
+            _last["links"] = [(t, u) for t, u, _ in rows]
+            return "[answered by %s]\n" % name + "\n".join(
+                "%d. %s\n   %s\n   %s" % (i, t, u, s) for i, (t, u, s) in enumerate(rows, 1))
+    return result
+
+
+_plain_search, search = search, _search_more
