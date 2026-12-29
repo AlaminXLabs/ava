@@ -11,7 +11,7 @@ from .. import config
 
 NEW_DEFAULTS = {
     "core": {"max_steps": 12, "verify_results": True},
-    "research": {"providers": ["duckduckgo", "bing", "mojeek", "wikipedia"],
+    "research": {"providers": ["ava-local-index"],
                  "max_pages": 5},
     "security": {"approve_new_tools": True, "approve_new_skills": True,
                  "audit_log": True},

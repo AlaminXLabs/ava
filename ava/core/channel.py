@@ -278,3 +278,8 @@ class Gateway(object):
     def health(self):
         return {"channel": self.ch.name, "owners": len(self.owners),
                 "handled": self.handled, "errors": self.errors}
+
+
+# PHASE1
+from . import control as _control
+_control.install_gateway(Gateway)

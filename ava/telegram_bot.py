@@ -279,14 +279,18 @@ def _run():
             if m["text"].strip().startswith("/addkey"):
                 _addkey_cmd(token, chat_id, m)
                 continue
-            agent = agents.get(uid)
+            who = uid if chat_id == uid else "%s@%s" % (uid, chat_id)  # PHASE1
+            agent = agents.get(who)
             if agent is None:
                 c2 = config.load()
                 agent = Agent(
                     c2["openrouter"]["api_key"], c2["openrouter"]["model"],
-                    history=_history_for(uid), language=c2["language"],
-                    on_change=_saver(uid), chat_fn=pool.make_chat_fn())
-                agents[uid] = agent
+                    history=_history_for(who), language=c2["language"],
+                    on_change=_saver(who), chat_fn=pool.make_chat_fn())
+                agent.session = "telegram:%s" % who
+                if chat_id != uid:
+                    agent.memory_who = "chat-telegram-%s" % chat_id
+                agents[who] = agent
             agent.approver = _approver(token, chat_id, uid, state)
             agent.on_event = lambda msg, c=chat_id: _event(token, c, msg)
             try:

@@ -118,16 +118,16 @@ def answer(text, agent):
     found = best_sentences(t, stored(t, agent.memory_who))
     if found:
         return "জমা তথ্য থেকে:\n" + quote(found)
-    results = tool("web", {"action": "search", "query": t[:200]})
-    for url in re.findall(r"https?://[^\s)\]]+", results)[:2]:
-        page = tool("web", {"action": "open", "url": url}).split("\n\nLINKS:")[0]
-        found = best_sentences(t, [(url, page)])
-        if found:
-            try:
-                from . import knowledge
-                knowledge.save("answer | " + url, page[:3300])
-            except Exception:
-                pass
-            return "অনলাইন থেকে:\n" + quote(found)
-    return ("এই প্রশ্নের মিল পাওয়া তথ্য পাইনি। AI মডেল ছাড়া নতুন করে ভেবে উত্তর দিতে পারি না।\n"
-            + ("\nসার্চে যা এসেছে:\n" + results[:1000] if results else ""))
+    from . import engine
+    try:
+        answered = engine.reply(t[:200])
+    except Exception:
+        answered = ""
+    if answered:
+        try:
+            from . import knowledge
+            knowledge.save("answer | " + t[:100], answered[:3300])
+        except Exception:
+            pass
+        return answered
+    return "এই প্রশ্নের মিল পাওয়া তথ্য পাইনি। AI মডেল ছাড়া নতুন করে ভেবে উত্তর দিতে পারি না।"

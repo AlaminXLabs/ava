@@ -14,6 +14,9 @@ def _request(base_url, api_key, method, path, payload=None, timeout=90):
     headers = {"Content-Type": "application/json", "User-Agent": "ava"}
     if api_key:
         headers["Authorization"] = "Bearer " + api_key
+        if "api.anthropic.com" in base_url and path == "/models":  # this address wants x-api-key
+            del headers["Authorization"]
+            headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(
         base_url.rstrip("/") + path, data=data, headers=headers, method=method)
@@ -52,9 +55,21 @@ def list_models(base_url, api_key):
 
 
 def chat(base_url, api_key, model, messages, timeout=90):
+    if "api.openai.com" in base_url and "codex" in model:
+        return _responses(base_url, api_key, model, messages, timeout)
     data = _request(base_url, api_key, "POST", "/chat/completions",
                     {"model": model, "messages": messages}, timeout)
     try:
         return data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
         raise ApiError("Bad response: " + json.dumps(data)[:300])
+
+
+def _responses(base_url, api_key, model, messages, timeout):
+    """OpenAI's Codex models answer through the Responses API."""
+    data = _request(base_url, api_key, "POST", "/responses", {"model": model, "input": messages}, timeout)
+    out = "".join(c.get("text", "") for item in data.get("output", []) if item.get("type") == "message"
+                  for c in item.get("content", []) if c.get("type") == "output_text")
+    if not out:
+        raise ApiError("Bad response: " + json.dumps(data)[:300])
+    return out

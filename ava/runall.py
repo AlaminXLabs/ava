@@ -198,5 +198,19 @@ def _botagent_services():
 
 run.__defaults__ = (_botagent_services,) + run.__defaults__[1:]
 
+
+# SPIDER_SERVICE: the always-on crawler, when switched on in setup
+_before_spider = run.__defaults__[0]
+
+
+def _spider_services():
+    from .engine import spider
+    table = _before_spider()
+    table["spider"] = ([PY, "-m", "ava.engine.spider"], spider.FLAG.exists())
+    return table
+
+
+run.__defaults__ = (_spider_services,) + run.__defaults__[1:]
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -3,23 +3,11 @@ import os
 import re
 import time
 
-from .. import config, envkeys
+from .. import catalog, config, envkeys
 from . import compat
 from . import openrouter as orr
 
-PRESETS = {
-    "openrouter": ("https://openrouter.ai/api/v1", ()),
-    "groq": ("https://api.groq.com/openai/v1", ("llama-3.3-70b",)),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", ("flash",)),
-    "mistral": ("https://api.mistral.ai/v1", ("small",)),
-    "deepseek": ("https://api.deepseek.com", ("chat",)),
-    "cerebras": ("https://api.cerebras.ai/v1", ("llama",)),
-    "openai": ("https://api.openai.com/v1", ("mini",)),
-    "nvidia": ("https://integrate.api.nvidia.com/v1", ("nemotron",)),
-    "together": ("https://api.together.xyz/v1", ("llama",)),
-    "xai": ("https://api.x.ai/v1", ("grok",)),
-    "custom": ("", ()),
-}
+PRESETS = catalog.presets()
 
 _COOLDOWN = {}
 

@@ -98,13 +98,8 @@ def _show(body, final, push=True):
     fp = _Forms()
     fp.feed(body)
     S.update(url=final, html=body, text=text, links=links, forms=fp.forms)
-    if S["jar"] is not None and len(S["jar"]) == 0:   # only public browsing is indexed, never logged-in pages
-        try:
-            from .. import localsearch
-            m = re.match(r"TITLE: (.*)\n", text)
-            localsearch.add_page(final, m.group(1) if m else final, text)
-        except Exception:
-            pass
+    # Smart Fetcher policy: browsing is live-only by default. Use index.add/crawl
+    # when the user or agent explicitly wants extracted text retained.
     return _view(0, "URL: %s\n" % final)
 
 

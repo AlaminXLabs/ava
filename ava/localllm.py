@@ -6,6 +6,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import urllib.request
 
@@ -16,11 +17,12 @@ STATE = DIR / "state.json"
 PORT = 8789
 URL = "http://127.0.0.1:%d" % PORT
 MODELS = [
-    ("Qwen3 0.6B (বহুভাষী, সবচেয়ে উপযোগী)", "unsloth/Qwen3-0.6B-GGUF", "q4_k_m", "~400MB"),
-    ("SmolLM2 360M Q4 (ইংরেজি)", "bartowski/SmolLM2-360M-Instruct-GGUF", "q4_k_m", "~270MB"),
-    ("SmolLM2 360M Q8 (ইংরেজি)", "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF", "q8", "~370MB"),
-    ("Gemma 3 270M (খুব হালকা)", "gguf-org/gemma-3-270m-gguf", "q4", "~290MB"),
-    ("LFM2.5 1.2B Thinking (যুক্তি)", "LiquidAI/LFM2.5-1.2B-Thinking-GGUF", "q4_k_m", "~730MB"),
+    ("Gemma 3 270M (খুব হালকা)", "gguf-org/gemma-3-270m-gguf", "q4", "~290MB, RAM 1GB"),
+    ("SmolLM2 360M Q4 (ইংরেজি)", "bartowski/SmolLM2-360M-Instruct-GGUF", "q4_k_m", "~270MB, RAM 1GB"),
+    ("Qwen3 0.6B (বাংলা, সবচেয়ে উপযোগী)", "unsloth/Qwen3-0.6B-GGUF", "q4_k_m", "~400MB, RAM 1.5GB"),
+    ("LFM2.5 1.2B Thinking (যুক্তি)", "LiquidAI/LFM2.5-1.2B-Thinking-GGUF", "q4_k_m", "~730MB, RAM 2GB"),
+    ("Qwen2.5 Coder 1.5B (কোড)", "bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF", "q4_k_m", "~1GB, RAM 2.5GB"),
+    ("Qwen3 4B (বড়)", "unsloth/Qwen3-4B-GGUF", "q4_k_m", "~2.5GB, RAM 4GB"),
 ]
 
 
@@ -87,8 +89,10 @@ def _find(repo, quant):
     with urllib.request.urlopen("https://huggingface.co/api/models/%s/tree/main" % repo,
                                 timeout=30) as r:
         files = json.loads(r.read().decode())
-    good = [f for f in files if f.get("path", "").endswith(".gguf")
-            and quant in f["path"].lower() and "mmproj" not in f["path"]]
+    whole = [f for f in files if f.get("path", "").endswith(".gguf")
+             and "mmproj" not in f["path"] and "-of-" not in f["path"]]
+    good = [f for f in whole if "q4_k_m" in f["path"].lower() and quant.startswith("q4")] or \
+        [f for f in whole if quant in f["path"].lower()]
     if not good:
         raise ValueError("no %s file in %s" % (quant, repo))
     return min(good, key=lambda f: f.get("size", 0))
@@ -96,6 +100,11 @@ def _find(repo, quant):
 
 def install(number, tell):
     title, repo, quant, _ = MODELS[number - 1]
+    return install_repo(title, repo, quant, tell)
+
+
+def install_repo(title, repo, quant, tell):
+    """Download one GGUF model from Hugging Face with live progress, then start it."""
     try:
         info = _find(repo, quant)
         name, size = info["path"].split("/")[-1], info["size"]
@@ -112,17 +121,22 @@ def install(number, tell):
             with urllib.request.urlopen(req, timeout=60) as r:
                 if r.status != 206:
                     done = 0
-                mark = 25
+                shown, mark = 0.0, 10
                 with open(str(part), "ab" if done else "wb") as out:
                     while True:
-                        chunk = r.read(1 << 20)
+                        chunk = r.read(1 << 18)
                         if not chunk:
                             break
                         out.write(chunk)
                         done += len(chunk)
-                        if done * 100 // size >= mark and mark < 100:
-                            tell("⬇️ %d%%" % mark)
-                            mark += 25
+                        line = "⬇️ %d/%d MB  %d%%" % (done // 1000000, size // 1000000, done * 100 // size)
+                        if sys.stdout.isatty():
+                            if time.time() - shown > 0.5:
+                                shown = time.time()
+                                tell(line)
+                        elif done * 100 // size >= mark:
+                            mark = done * 100 // size + 10
+                            tell(line)
             digest = hashlib.sha256()
             with open(str(part), "rb") as f:
                 for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -133,15 +147,15 @@ def install(number, tell):
                 return tell("❌ ফাইল নষ্ট এসেছে, আবার চেষ্টা করুন।")
             part.rename(target)
         save(file=name, title=title)
-        tell("⚙️ চালু করছি...")
+        tell("⚙️ সেটআপ ও চালু করছি...")
         tell("✅ %s চলছে।" % title if start() else
              "❌ চালু হয়নি। ~/.ava/models/server.log দেখুন।")
     except (OSError, ValueError, KeyError) as e:
-        tell("❌ হয়নি: %s\nআবার লিখলে যেখানে থেমেছে সেখান থেকে নামবে।" % str(e)[:200])
+        tell("❌ হয়নি: %s\nআবার চেষ্টা করলে যেখানে থেমেছে সেখান থেকে নামবে।" % str(e)[:200])
 
 
 def listing():
-    lines = ["লোকাল মডেল (ইনস্টল করতে: model 1)"]
+    lines = ["লোকাল মডেল, ছোট থেকে বড় (ইনস্টল: model 1)। সব মডেল দেখতে Termux-এ: python -m ava.localmodels"]
     for i, (title, _, _, size) in enumerate(MODELS, 1):
         lines.append("%d. %s %s" % (i, title, size))
     return "\n".join(lines) + "\n\n" + status()
@@ -168,6 +182,11 @@ def chat(messages):
     first = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
     if "THE USER'S LINK WAS OPENED" in first:
         system += "\n" + first[first.index("THE USER'S LINK WAS OPENED"):][:3000]
+    # LOCAL_LEARN: give the local model what AVA learned
+    marks = ("LEARNED ABOUT THIS USER", "PAST MISTAKES", "ANSWERS THE USER LIKED")
+    spots = [first.find(x) for x in marks if x in first]
+    if spots:
+        system += "\n" + first[min(spots):][:1500]
     out = []
     for m in [m for m in messages if m["role"] != "system"][-6:]:
         text = str(m["content"])[:1500]

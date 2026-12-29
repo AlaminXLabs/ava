@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ava-agent"
-version = "0.12.0"
+version = "0.12.1"
 description = "AVA - Autonomous AI Agent by AlaminXLabs (Think, Plan, Execute, Evolve)"
 requires-python = ">=3.8"
 license = {text = "All rights reserved - see LICENSE"}
@@ -19,6 +19,8 @@ ava-keys = "ava.keycmd:main"
 ava-doctor = "ava.doctor:main"
 ava-memory = "ava.memorydb:main"
 ava-evolve = "ava.evolvecmd:main"
+ava-search = "ava.localsearch:main"
+ava-search-api = "ava.search_api:main"
 ava-skills = "ava.skillsys:main"
 ava-tools = "ava.toolsets:main"
 ava-autostart = "ava.autostart:main"

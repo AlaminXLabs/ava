@@ -479,3 +479,16 @@ def _hx_messages(self):
 _before_hx_call, Agent._call_tool = Agent._call_tool, _hx_call_tool
 _before_hx_say, Agent.say = Agent.say, _hx_say
 _before_hx_messages, Agent._messages = Agent._messages, _hx_messages
+
+
+# PHASE1
+from . import control as _control
+_control.install(Agent)
+
+# SELF_LEARN: learn from every chat
+from .. import learn as _learn
+_learn.attach(Agent)
+
+# SPEED_UP
+from .. import fast as _fast
+_fast.attach(Agent)

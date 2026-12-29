@@ -128,16 +128,20 @@ def _save_page(title, text):
 
 
 def bangla_round(data):
-    query = urllib.parse.urlencode({
-        "action": "query", "format": "json", "generator": "search", "gsrlimit": 20,
-        "gsrsearch": random.choice(BN_TOPICS), "prop": "extracts", "exintro": 1,
-        "explaintext": 1, "exlimit": 20})
-    body, _ = web._fetch("https://bn.wikipedia.org/w/api.php?" + query)
-    for page in json.loads(body).get("query", {}).get("pages", {}).values():
-        url = "https://bn.wikipedia.org/?curid=%s" % page.get("pageid")
-        if url not in data["seen"] and len(page.get("extract", "")) > 300:
-            data["seen"].append(url)
-            _save_page("%s | %s" % (page.get("title"), url), page["extract"])
+    """One Bangla page, found by AVA's own engine."""
+    web.search(random.choice(BN_TOPICS), 15)
+    for _, url in list(web._last["links"]):
+        if url in data["seen"]:
+            continue
+        data["seen"].append(url)
+        if not allowed(url):
+            continue
+        try:
+            page = str(web._open(url)).split("\n\nLINKS:")[0]
+        except (OSError, ValueError):
+            continue
+        if len(page) > 500:
+            _save_page("%s | %s" % (url, url), page)
             return url
     return None
 

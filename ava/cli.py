@@ -248,6 +248,12 @@ def cmd_status():
 
 def main():
     a = sys.argv[1:]
+    if (not a or a[0] == "chat") and sys.stdin.isatty():
+        from . import wizard
+        if not wizard.configured():
+            wizard.run()
+            if not a:
+                return 0
     if not a or a[0] in ("-h", "--help", "help"):
         print('ava setup [--reset] | chat | ask "question" | github [--reset|--remove]')
         print('     lang bn|en | forget | models | status | provider | telegram | email setup|status|remove | publish [name]')
@@ -262,7 +268,10 @@ def main():
         return run()
 
     if a[0] == "setup":
-        return cmd_setup(a[1:])
+        if "--reset" in a:
+            return cmd_setup(a[1:])
+        from . import wizard
+        return wizard.run(a[1:])
     if a[0] == "github":
         return cmd_github(a[1:])
     if a[0] == "publish":
