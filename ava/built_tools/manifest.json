@@ -12,8 +12,8 @@
   "status": "INSTALLED"
  },
  "file_creator": {
-  "sha256": "37fa600602f34aaf6ed074bc7914b73f2fa7e6f6822f7d8f6e70c7be5e8580ef",
-  "version": 1,
+  "sha256": "f6a8c7266610249c95bd8b214576937e31125058faed7f35fc1915f7f58bacd9",
+  "version": 2,
   "approved": "2027-01-01",
   "status": "INSTALLED"
  },
@@ -44,6 +44,12 @@
  "manage_github_accounts": {
   "sha256": "a73f836058d13286832043590f82b2d4f055a7e7d1d0642785ef2c3299e1143e",
   "version": 3,
+  "approved": "2027-01-01",
+  "status": "INSTALLED"
+ },
+ "user_file_creator": {
+  "sha256": "d3326df99c998e9aee130c282123a815c3990a4c4806b259cfe0dfe060a64d31",
+  "version": 1,
   "approved": "2027-01-01",
   "status": "INSTALLED"
  }
