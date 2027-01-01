@@ -144,3 +144,85 @@ from ..core import selfguard
 selfguard.install(BUILTIN)
 
 selfguard.open_source(BUILTIN)
+
+
+# REMINDER_TOOLS
+from . import my_calendar as _my_calendar, my_timer as _my_timer, wa_updates as _wa_updates
+for _m in (_my_calendar, _my_timer, _wa_updates):
+    REGISTRY[_m.NAME] = _m
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS.update({"calendar": r"ক্যালেন্ডার|তারিখ|calendar|আগামী|কাল|মাস",
+                         "timer": r"টাইমার|অ্যালার্ম|মনে করি|প্রতিদিন|সকাল|timer|remind|alarm|daily",
+                         "wa_updates": r"আপডেট|রিপ্লাই|উত্তর দিয়েছে|reply|update"})
+except (ImportError, AttributeError):
+    pass
+
+
+# UPDATE_TOOL
+from . import my_updates as _my_updates
+REGISTRY[_my_updates.NAME] = _my_updates
+
+
+# POWER_TOOLS
+from . import my_accounts as _my_accounts, my_documents as _my_documents, my_media as _my_media
+for _m in (_my_accounts, _my_documents, _my_media):
+    REGISTRY[_m.NAME] = _m
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS["documents"] = r"file|document|docx|pdf|zip|jsonl|txt|csv|ফাইল|ডকুমেন্ট|বানাও|তৈরি"
+    _fast2.WORDS["media"] = r"video|audio|mp3|mp4|download|youtube|facebook|ভিডিও|অডিও|ডাউনলোড|গান|ভয়েস"
+    _fast2.WORDS["accounts"] = r"github|গিটহাব|repo|রিপো|account|অ্যাকাউন্ট|একাউন্ট"
+except (ImportError, AttributeError):
+    pass
+
+
+# SPEED_TOOL
+from . import my_research as _my_research
+REGISTRY[_my_research.NAME] = _my_research
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS["research"] = r"search|news|price|latest|research|খোঁজ|খুঁজ|খবর|দাম|গবেষণা|তথ্য"
+except (ImportError, AttributeError):
+    pass
+
+
+# CONTROL_TOOL
+from . import my_control as _my_control
+REGISTRY[_my_control.NAME] = _my_control
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS["control"] = (r"task|camera|cam|speed|timer|remind|model|github|restart|কাজ|ক্যামেরা|গতি|"
+                               r"টাইমার|মডেল|গিটহাব|প্রতিদিন|সহকারী")
+except (ImportError, AttributeError):
+    pass
+
+
+# HANDY_TOOL
+from . import my_handy as _my_handy
+REGISTRY[_my_handy.NAME] = _my_handy
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS["handy"] = (r"site|website|ssl|dns|ip|port|speed|rss|link|ram|storage|battery|wifi|notify|torch|"
+                             r"note|habit|diff|merge|split|subtitle|password|ওয়েবসাইট|ব্যাটারি|নোট|টর্চ|স্টোরেজ|অভ্যাস")
+except (ImportError, AttributeError):
+    pass
+
+
+# CONVERT_TOOL
+from . import my_convert as _my_convert
+REGISTRY[_my_convert.NAME] = _my_convert
+try:
+    from .. import fast2 as _fast2
+    _fast2.WORDS["convert"] = (r"convert|কনভার্ট|রূপান্তর|কাঠা|বিঘা|শতক|ভরি|তোলা|মণ|সের|ফুট|ইঞ্চি|মিটার|কেজি|"
+                               r"মাইল|লিটার|katha|bigha|sqft|kg|km|mile|inch|gallon")
+except (ImportError, AttributeError):
+    pass
+
+
+# PROMOTE: approved tools and skills are part of the source
+from .. import promote as _promote
+from .. import skill_learning as _skill_learning
+from . import maketool as _maketool
+_promote.attach(_maketool, _skill_learning)
+_promote.load_into(REGISTRY, _UserTool)

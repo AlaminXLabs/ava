@@ -200,5 +200,9 @@ def main():
     return 1
 
 
+# CLOUD_PLUS
+from . import wacloudplus as _plus
+_plus.attach(sys.modules[__name__])
+
 if __name__ == "__main__":
     sys.exit(main())

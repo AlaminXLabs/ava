@@ -212,5 +212,168 @@ def _spider_services():
 
 run.__defaults__ = (_spider_services,) + run.__defaults__[1:]
 
+# LOCAL_AT_START
+_before_local = run.__defaults__[0]
+
+
+def _local_services():
+    from . import localllm
+    table = _before_local()
+    table["local"] = ([PY, "-m", "ava.localauto", "start"], localllm.installed())
+    return table
+
+
+run.__defaults__ = (_local_services,) + run.__defaults__[1:]
+
+# WA_PANEL_SERVICE
+_before_panel = run.__defaults__[0]
+
+
+def _panel_services():
+    table = _before_panel()
+    table["panel"] = ([PY, "-m", "ava.wapanel", "serve"], True)
+    return table
+
+
+run.__defaults__ = (_panel_services,) + run.__defaults__[1:]
+
+# TG_CONNECT_RESTART: restart WhatsApp when a Telegram message asks
+_check_before_flag = Service.check
+
+
+def _flag_check(self):
+    flag = HOME / "whatsapp" / "restart_now"
+    if self.name == "whatsapp" and flag.exists():
+        flag.unlink()
+        self.stop()
+        self.next_try, self.delay = 0.0, 5
+        self.start()
+        return
+    _check_before_flag(self)
+
+
+Service.check = _flag_check
+
+# WA_FAST_RESTART: WhatsApp restarts in 2 seconds, not after a long wait
+_plain_check = Service.check
+
+
+def _quick_check(self):
+    _plain_check(self)
+    if self.name == "whatsapp" and self.next_try and self.delay < 40:
+        self.next_try = min(self.next_try, time.time() + 2)
+
+
+Service.check = _quick_check
+
+# WA_ADMIN_RESTART: reconnect WhatsApp 20 seconds after the numbers change
+_check_before_admin = Service.check
+
+
+def _admin_check(self):
+    flag = HOME / "whatsapp" / "restart_later"
+    if self.name == "whatsapp" and flag.exists() and time.time() - flag.stat().st_mtime > 20:
+        flag.unlink()
+        self.stop()
+        self.next_try, self.delay = 0.0, 5
+        self.start()
+        return
+    _check_before_admin(self)
+
+
+Service.check = _admin_check
+
+
+# NEXORA_SERVICE
+_before_nexora = run.__defaults__[0]
+
+
+def _nexora_services():
+    from . import nexora
+    table = _before_nexora()
+    table["nexora"] = ([PY, "-m", "ava.nexora", "run"], nexora.ready())
+    return table
+
+
+run.__defaults__ = (_nexora_services,) + run.__defaults__[1:]
+
+
+# NEXORA_SERVER_SERVICE
+_before_nexora_server = run.__defaults__[0]
+
+
+def _nexora_server_services():
+    from . import nexoraserver
+    table = _before_nexora_server()
+    table["nexoraserver"] = ([PY, "-m", "ava.nexoraserver", "run"], nexoraserver.ready())
+    return table
+
+
+run.__defaults__ = (_nexora_server_services,) + run.__defaults__[1:]
+
+
+# LOCAL_ALWAYS: the local model starts together with AVA
+_before_local_always = run.__defaults__[0]
+
+
+def _local_always_services():
+    from . import smallmodels
+    table = _before_local_always()
+    table["local"] = ([PY, "-m", "ava.smallmodels", "serve"], smallmodels.ready())
+    return table
+
+
+run.__defaults__ = (_local_always_services,) + run.__defaults__[1:]
+
+
+# UPDATE_WATCH
+_before_update_watch = run.__defaults__[0]
+
+
+def _update_watch_services():
+    table = _before_update_watch()
+    table["updates"] = ([PY, "-m", "ava.updates", "watch"], True)
+    return table
+
+
+run.__defaults__ = (_update_watch_services,) + run.__defaults__[1:]
+
+
+# WORK_SERVICES
+_before_work = run.__defaults__[0]
+
+
+def _work_services():
+    from . import camwatch
+    table = _before_work()
+    table["tasks"] = ([PY, "-m", "ava.tasks", "serve"], True)
+    table["cameras"] = ([PY, "-m", "ava.camwatch", "serve"],
+                        any(c.get("on") for c in camwatch.load().values()))
+    return table
+
+
+run.__defaults__ = (_work_services,) + run.__defaults__[1:]
+
+
+# ONE_AVA: only one AVA at a time, and keep the phone awake
+_plain_main = main
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    if a:
+        return _plain_main(argv)
+    from . import keeper
+    lock = keeper.locked("runall.lock")
+    if not lock:
+        print("AVA আগে থেকেই চলছে।")
+        return 3
+    keeper.wake()
+    try:
+        return _plain_main(argv)
+    finally:
+        lock.close()
+
+
 if __name__ == "__main__":
     sys.exit(main())

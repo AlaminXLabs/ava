@@ -118,3 +118,40 @@ def push():
     if sent.returncode:
         return "❌ push হয়নি (ফাইল ফোনে commit হয়ে আছে):\n" + sent.stderr[-500:]
     return "✅ GitHub-এ আপলোড হয়েছে: %d টা ফাইল।" % (len(new) + len(waiting))
+
+
+# AI_CODE_ASK
+from . import aiedits as _aiedits
+
+_all_changed, _plain_plan = changed, plan
+
+
+def changed():
+    new, waiting = _all_changed()
+    mine = set(_aiedits.all_files())
+    return [item for item in new if item[1] not in mine], waiting
+
+
+def plan():
+    mine = [path for _, path in _all_changed()[0] if path in set(_aiedits.all_files())]
+    if mine and sys.stdin.isatty():
+        print("AVA wrote changes in:\n  " + "\n  ".join(mine))
+        if input("Upload these to GitHub too? (yes/no): ").strip().lower() == "yes":
+            for path in mine:
+                _aiedits.allow(path)
+            mine = []
+    text = _plain_plan()
+    if mine:
+        text += "\nNot uploaded (written by AVA): " + ", ".join(mine)
+    return text
+
+
+# API_UPLOAD: "ava publish" uploads through the GitHub API, no rebase
+def plan():
+    from . import source
+    return source.plan()
+
+
+def push():
+    from . import source
+    return source.upload()

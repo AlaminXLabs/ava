@@ -113,7 +113,7 @@ def _approver(br, jid):
             if ev.get("type") == "exit":
                 return False
             if ev.get("type") == "message" and ev.get("from") == jid:
-                return ev.get("text", "").strip().lower() in ("yes", "y")
+                return ev.get("text", "").strip().lower() in ("yes", "y", "ha", "হ্যাঁ", "হ্যা", "হা")
         br.send(jid, "No reply, cancelled.")
         return False
     return grants.wrap("whatsapp", approver)
@@ -278,7 +278,7 @@ def _get(self, timeout):
     ev = _plain_get(self, timeout)
     if ev and ev.get("type") == "pair":
         stamp = DIR / "last_pair"
-        if not stamp.exists() or time.time() - stamp.stat().st_mtime > 600:
+        if not stamp.exists() or time.time() - stamp.stat().st_mtime > 20:
             stamp.touch()
             _tell_owner("WhatsApp কোড: %s\nWhatsApp > Linked devices > Link a device > "
                         "Link with phone number > কোডটা লিখুন।" % ev.get("code"))
@@ -288,6 +288,42 @@ def _get(self, timeout):
 
 
 Bridge.get = _get
+
+# WA_STATUS
+from . import wastatus as _wastatus
+_wastatus.attach(sys.modules[__name__])
+
+# WA_CONTACTS
+from . import wacontacts as _wacontacts
+_wacontacts.attach(sys.modules[__name__])
+
+# WA_VOICE
+from . import wavoice as _wavoice
+_wavoice.attach(sys.modules[__name__])
+
+# WA_PANEL
+from . import wapanel as _wapanel
+_wapanel.attach(sys.modules[__name__])
+
+# WA_FILES
+from . import fileinput as _fileinput
+_fileinput.attach_whatsapp(sys.modules[__name__])
+
+
+# WA_DELIVERY
+from . import wadelivery as _wadelivery
+_wadelivery.attach(sys.modules[__name__])
+
+
+# WA_LIVE
+from . import walive as _walive
+_walive.attach(sys.modules[__name__])
+
+
+# ONE_CHAT
+from . import continuity as _one_chat
+_one_chat.one_chat(sys.modules[__name__])
+
 
 if __name__ == "__main__":
     sys.exit(main())

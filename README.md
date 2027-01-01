@@ -3,8 +3,8 @@
 ![AVA logo](assets/logo.png)
 
 A modular autonomous AI agent that runs on Android Termux and on Linux/macOS
-laptops. Inspired by Hermes Agent and OpenClaw. All code here is original
-and protected by copyright. No code from Hermes Agent or OpenClaw is included.
+laptops. Inspired by other agents and external. All code here is original
+and protected by copyright. No code from other agents or external is included.
 
 ## Features
 

@@ -8,7 +8,7 @@ Python 3.8 compatible, standard library only.
 from collections import namedtuple
 
 LEVELS = ("safe", "ask", "danger", "deny")
-SOURCES = ("ava", "user", "skill", "plugin", "hermes", "openclaw", "mcp")
+SOURCES = ("ava", "user", "skill", "plugin", "compat", "external", "mcp")
 
 ToolSpec = namedtuple(
     "ToolSpec", "name description source version enabled builtin")

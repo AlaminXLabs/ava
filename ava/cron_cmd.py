@@ -58,5 +58,10 @@ def main(argv=None):
     return 0
 
 
+# CRON_TO_CHAT: scheduled results reach the owner's chats, not only the Termux log
+from . import reminders as _reminders
+_notify, _ask = _reminders.notify, _reminders.ask
+
+
 if __name__ == "__main__":
     sys.exit(main())

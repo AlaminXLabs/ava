@@ -13,7 +13,7 @@ LANG_RULES = {"en": LANG_RULE % "English", "bn": LANG_RULE % "Bengali"}
 
 def build_system_prompt(language="en"):
     return (
-        "You are AVA, an autonomous assistant running inside Android "
+        "You are Padma, an autonomous assistant running inside Android "
         "Termux (Linux userland, no root).\n"
         "You can use tools. To call ONE tool, reply with exactly this and "
         "nothing else:\n"

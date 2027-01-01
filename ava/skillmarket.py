@@ -242,7 +242,7 @@ def inspect(source):
     metadata = meta.get("metadata", {})
     ava_meta = {}
     if isinstance(metadata, dict):
-        ava_meta = metadata.get("ava", metadata.get("hermes", {}))
+        ava_meta = metadata.get("ava", metadata.get("compat", {}))
     category = (
         str(ava_meta.get("category", "")).strip()
         if isinstance(ava_meta, dict) else ""

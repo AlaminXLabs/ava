@@ -126,3 +126,14 @@ def cmd_publish(args):
     result = p.push()
     print(result)
     return 0 if result.startswith("✅") else 1
+
+
+# AI_CODE_SKIP
+from . import aiedits as _aiedits
+
+_all_collect = collect
+
+
+def collect(root=ROOT):
+    mine = set(_aiedits.all_files())
+    return [item for item in _all_collect(root) if item[0] not in mine]

@@ -173,3 +173,21 @@ def chat(cfg, messages, notify=None):
             except (OSError, ValueError, KeyError):
                 pass
         raise
+
+
+# AUTO_LOCAL
+import sys as _sys
+from .. import autolocal as _autolocal
+_autolocal.attach(_sys.modules[__name__])
+
+
+# SMART_ROUTER
+import sys as _sys
+from ..intelligence import router as _router
+_router.attach(_sys.modules[__name__])
+
+
+# LOCAL_BACKUP (takes the place of # AUTO_LOCAL)
+import sys as _sys
+from .. import backup as _backup
+_backup.attach(_sys.modules[__name__])

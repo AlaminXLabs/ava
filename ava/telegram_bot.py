@@ -124,7 +124,7 @@ def _approver(token, chat_id, uid, state):
                 m = u.get("message") or {}
                 if m.get("from", {}).get("id") != uid or "text" not in m:
                     continue
-                return m["text"].strip().lower() in ("yes", "y")
+                return m["text"].strip().lower() in ("yes", "y", "ha", "হ্যাঁ", "হ্যা", "হা")
         tg.send_message(token, chat_id, "No reply, cancelled.")
         return False
     from . import grants as _g
@@ -181,7 +181,7 @@ def _public_handle(token, chat_id, uid, text):
     msg = text.strip()
     if msg in ("/start", "/help"):
         tg.send_message(token, chat_id,
-                        "Hello! I am AVA. Send me a question.\n/clear clears your chat history.")
+                        "Hello! I am Padma. Send me a question.\n/clear clears your chat history.")
         return
     if msg == "/clear":
         _saver(uid)([])
@@ -198,7 +198,7 @@ def _public_handle(token, chat_id, uid, text):
     cfg = config.load()
     messages = [{
         "role": "system",
-        "content": "You are AVA, a helpful AI chat assistant. Reply in the user's language. Be clear and concise. You have no tools or access to private data. Never claim to perform actions outside this chat."
+        "content": "You are Padma, a helpful AI chat assistant. Reply in the user's language. Be clear and concise. You have no tools or access to private data. Never claim to perform actions outside this chat."
     }]
     messages.extend(history)
     messages.append({"role": "user", "content": msg})
@@ -1124,3 +1124,50 @@ def _handle(token, chat_id, text, agent):
         return board("থামাচ্ছি...")
     threading.Thread(target=team.run, args=(goal[:2000], board, bool(m.group(1))),
                      daemon=True).start()
+
+
+# MENU_BUTTONS
+import sys as _sys
+from . import tgmenu as _tgmenu
+_tgmenu.attach(_sys.modules[__name__])
+
+
+# TG_PLUS
+import sys as _sys
+from . import tgplus as _tgplus
+_tgplus.attach(_sys.modules[__name__])
+
+
+# TG_CONNECT
+import sys as _sys
+from . import tgconnect as _tgconnect
+_tgconnect.attach(_sys.modules[__name__])
+
+
+# WA_RISKY: "allow all" never covers deleting WhatsApp data or GitHub uploads
+_RISKY = re.compile(_RISKY.pattern + r"|wa_contact_remove|wa_session_logout|wa_account_disconnect|github_vault", re.I)
+
+
+# FILE_INPUT
+import sys as _sys
+from . import fileinput as _fileinput
+_fileinput.attach_telegram(_sys.modules[__name__])
+
+
+# OWNER_COMMANDS
+import sys as _sys
+from . import ownercmd as _ownercmd
+_ownercmd.attach(_sys.modules[__name__])
+
+
+# SMART_FEEDBACK: /good and /bad from the owner
+_before_rating = _handle
+
+
+def _handle(token, chat_id, text, agent):
+    word = (text.strip().split() or [""])[0].split("@")[0].lower()
+    ids = (config.load().get("telegram") or {}).get("allowed_user_ids") or []
+    if word in ("/good", "/bad") and ids and int(ids[0]) == chat_id:
+        from .intelligence import feedback
+        return tg.send_message(token, chat_id, feedback.rate(word == "/good"))
+    return _before_rating(token, chat_id, text, agent)

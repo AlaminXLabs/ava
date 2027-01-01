@@ -1,4 +1,4 @@
-"""Toolsets, Hermes-style: every tool belongs to a toolset (terminal, file, web, skills ...).
+"""Toolsets: every tool belongs to a toolset (terminal, file, web, skills ...).
 You can switch whole toolsets on or off, and a tool that lacks what it needs (an environment
 variable, a failed availability check) is hidden from the model instead of failing later."""
 import os

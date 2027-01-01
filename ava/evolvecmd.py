@@ -134,7 +134,7 @@ def _selftest():
             "## Procedure\n1. Run `ls /` first.\n2. Do not use /ava_missing_dir.\n```sh\nls /\n```\n"
             "## Pitfalls\nWrong path fails.\n## Verification\nOutput lists folders.")
 
-    # 1 fail -> success -> skill saved in Hermes layout
+    # 1 fail -> success -> skill saved in compat layout
     ev = []
     a = make_agent([FAIL, OK, "Listed the folders.", GOOD], ev)
     answer = a.say("list the folders")
@@ -160,7 +160,7 @@ def _selftest():
     a.say("list again")
     check("1 easy step -> nothing learned", skills.names() == before)
 
-    # 3 5+ tool calls, no failure -> learned (Hermes threshold)
+    # 3 5+ tool calls, no failure -> learned
     ev = []
     a = make_agent([OK, OK, OK, OK, OK, "All five done.",
                     "NAME: five-steps\nDESCRIPTION: Five step job\n## Procedure\n1. echo five times"], ev)

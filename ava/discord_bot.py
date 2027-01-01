@@ -16,7 +16,7 @@ LOG = config.HOME / "discord_log.jsonl"
 HELP = ("Commands (DM me here):\n/channels  list channels\n/say #channel text  post exactly this\n"
         "/autoreply on|off #channel  let me answer other people there\n/report on|off  digest of what people say\n"
         "/clear  forget our chat\nAnything else = a task for me (I ask before risky steps: yes / always / no)")
-PLAIN = ("You are AVA, an AI agent by AlaminXLabs, replying in a Discord channel. "
+PLAIN = ("You are Padma, an AI agent by AlaminXLabs, replying in a Discord channel. "
          "Answer briefly and politely in the language of the message. You have no tools here.")
 
 

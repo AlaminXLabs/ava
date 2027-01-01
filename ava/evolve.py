@@ -1,4 +1,4 @@
-"""Self-improvement, Hermes-style: after a task AVA saves what it learned as a skill.
+"""Self-improvement: after a task AVA saves what it learned as a skill.
 It learns after (a) a task that needed 5 or more tool calls, or (b) a task that hit errors
 and then worked. Skills are saved in ~/.ava/skills/<name>/SKILL.md and listed in the next prompt."""
 import json

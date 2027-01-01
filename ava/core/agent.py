@@ -492,3 +492,88 @@ _learn.attach(Agent)
 # SPEED_UP
 from .. import fast as _fast
 _fast.attach(Agent)
+
+# SPEED_TWO
+from .. import fast2 as _fast2
+_fast2.attach(Agent)
+
+
+# CODE_GUARD
+from .. import guard3 as _guard3
+_guard3.attach(Agent)
+
+
+# ABOUT_ME
+from .. import aboutme as _aboutme
+_aboutme.attach(Agent)
+
+
+# LIBRARY_EXAMPLES
+from .. import library as _library
+_library.attach(Agent)
+
+
+# LOCAL_BACKUP: notices go to the chat being answered
+from .. import backup as _backup
+_backup.attach_agent(Agent)
+
+
+# TRUTH_GUARD
+from .. import truth as _truth
+_truth.attach(Agent)
+
+
+# TIME_AWARE
+from .. import timehook as _timehook
+_timehook.attach(Agent)
+
+
+# UPDATE_WORDS
+from .. import updatehook as _updatehook
+_updatehook.attach(Agent)
+
+
+# TOOL_LIST
+from .. import toollist as _toollist
+_toollist.attach(Agent)
+
+
+# POWER
+from .. import powerhook as _powerhook
+_powerhook.attach(Agent)
+
+
+# WORK
+from .. import workhook as _workhook
+_workhook.attach(Agent)
+
+
+# SPEED
+from .. import speedhook as _speedhook
+_speedhook.attach(Agent)
+
+
+# LIVE
+from .. import livehook as _livehook
+_livehook.attach(Agent)
+
+
+# RELEASE_CHAT
+from .. import releasehook as _releasehook
+_releasehook.attach(Agent)
+
+
+# CONTINUITY
+from .. import continuity as _continuity
+_continuity.attach(Agent)
+
+
+# SOURCE_CHAT
+from .. import sourcehook as _sourcehook
+_sourcehook.attach(Agent)
+
+
+# TURBO
+from .. import fast2 as _turbo_fast2, turbo as _turbo
+_turbo.short_list(_turbo_fast2)
+_turbo.attach(Agent)

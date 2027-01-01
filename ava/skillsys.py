@@ -1,4 +1,4 @@
-"""ava-skills: manage Hermes-style skills and your own tools from the command line,
+"""ava-skills: manage skills and your own tools from the command line,
 and /skill-name slash commands that load a skill into a task."""
 import json
 import os
@@ -320,7 +320,7 @@ def _selftest():
     check("reads-key-file rejected", skills.run({"action": "create", "name": "keyf",
           "content": "Keyf\ncat ~/.ava/config.json"}).startswith("ERROR"))
 
-    # --- conditional activation (Hermes frontmatter, also metadata.hermes)
+    # --- conditional activation
     def mk(name, extra, key="ava"):
         skills.run({"action": "create", "name": name, "content":
                     '---\nname: %s\ndescription: "cond"\n%smetadata:\n  %s:\n%s---\nbody' % (
@@ -329,7 +329,7 @@ def _selftest():
     mk("needs-ghost", "    requires_tools: [ghost_tool]\n")
     mk("fallback-shell", "    fallback_for_tools: [shell]\n")
     mk("fallback-ghost", "    fallback_for_tools: [ghost_tool]\n")
-    mk("needs-set", "    requires_toolsets: [terminal]\n", "hermes")
+    mk("needs-set", "    requires_toolsets: [terminal]\n", "compat")
     skills.run({"action": "create", "name": "wrong-os", "content":
                 '---\nname: wrong-os\ndescription: "os"\nplatforms: [windows]\n---\nbody'})
     shown = set(n for n, _, _ in skills.index())
@@ -337,7 +337,7 @@ def _selftest():
     check("requires_tools: hidden when missing", "needs-ghost" not in shown)
     check("fallback_for_tools: hidden when tool exists", "fallback-shell" not in shown)
     check("fallback_for_tools: shown when tool missing", "fallback-ghost" in shown)
-    check("Hermes-style metadata.hermes accepted", "needs-set" in shown)
+    check(" metadata.compat accepted", "needs-set" in shown)
     check("platforms: other OS hidden", "wrong-os" not in shown)
 
     # --- old single-file skills still work, and migrate

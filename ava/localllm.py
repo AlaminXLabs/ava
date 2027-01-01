@@ -70,18 +70,30 @@ def start():
     if not installed() or not shutil.which("llama-server"):
         return False
     stop()
-    with open(str(DIR / "server.log"), "wb") as log:
-        proc = subprocess.Popen(
-            ["llama-server", "-m", str(DIR / name), "-c", "4096", "--jinja",
-             "--host", "127.0.0.1", "--port", str(PORT)],
-            stdout=log, stderr=log, start_new_session=True)
-    save(pid=proc.pid, running=name)
-    for _ in range(90):
-        if proc.poll() is not None:
-            return False
-        if healthy():
-            return True
-        time.sleep(1)
+    light = ["-np", "1", "-t", "4", "--cache-ram", "0", "--no-warmup"]
+    tries = (["-c", "4096", "--jinja"] + light, ["-c", "1024"] + light, ["-c", "1024"])
+    with open(str(DIR / "server.log"), "wb"):
+        pass
+    for extra in tries:
+        with open(str(DIR / "server.log"), "ab") as log:
+            log.write(("\n=== TRY " + " ".join(extra) + "\n").encode())
+            log.flush()
+            proc = subprocess.Popen(
+                ["llama-server", "-m", str(DIR / name), "--host", "127.0.0.1",
+                 "--port", str(PORT)] + extra,
+                stdout=log, stderr=log, start_new_session=True)
+        save(pid=proc.pid, running=name)
+        for _ in range(240):
+            if proc.poll() is not None:
+                break
+            if healthy():
+                return True
+            time.sleep(1)
+        code = proc.poll()
+        with open(str(DIR / "server.log"), "ab") as log:
+            log.write(("=== RESULT " + ("no answer in 240 s" if code is None else
+                                         "exit code %d" % code) + "\n").encode())
+        stop()
     return False
 
 
@@ -178,7 +190,7 @@ def status():
 
 def chat(messages):
     """Plain chat only: small models cannot handle AVA's tool instructions."""
-    system = "You are AVA, a helpful assistant. Answer shortly in the user's language."
+    system = "You are Padma, a helpful assistant. Answer shortly in the user's language."
     first = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
     if "THE USER'S LINK WAS OPENED" in first:
         system += "\n" + first[first.index("THE USER'S LINK WAS OPENED"):][:3000]
@@ -187,6 +199,9 @@ def chat(messages):
     spots = [first.find(x) for x in marks if x in first]
     if spots:
         system += "\n" + first[min(spots):][:1500]
+    # LOCAL_LIBRARY
+    if "LIBRARY EXAMPLES" in first:
+        system += "\n" + first[first.index("LIBRARY EXAMPLES"):][:2200]
     out = []
     for m in [m for m in messages if m["role"] != "system"][-6:]:
         text = str(m["content"])[:1500]
@@ -209,3 +224,12 @@ def chat(messages):
         reply = json.loads(r.read().decode())["choices"][0]["message"]["content"] or ""
     reply = re.sub(r"(?s)<think>.*?</think>", "", reply).strip()
     return "📱 " + (reply or "উত্তর তৈরি করতে পারিনি।")
+
+
+# LOCAL_HELPER: search online for the small model
+from . import localhelper as _localhelper
+_plain_chat = chat
+
+
+def chat(messages):
+    return _localhelper.chat(messages, _plain_chat)

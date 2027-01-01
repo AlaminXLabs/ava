@@ -200,3 +200,20 @@ def run(args, cwd=None):
         return "ERROR: unknown action"
     except (OSError, ValueError, re.error) as e:
         return "ERROR: %s" % e
+
+
+# SECRET_FILES_PLUS
+SECRET_FILES |= {"github_vault.json", "github_vault.tmp", "config.tmp", "google.json", "appchat.json",
+                 "appchat.tmp", "collector.json", "mcp.json", "channels", "search_sync.json"}
+
+
+# NEXORA_PRIVATE: the app login is never read by the files tool
+SECRET_FILES.update({"nexora", "smart.json"})
+
+
+# POWER_SECRETS
+SECRET_FILES.update({"accounts.json", "lessons.json"})
+
+
+# WORK_SECRETS
+SECRET_FILES.update({"cameras.json", "jobqueue.json"})

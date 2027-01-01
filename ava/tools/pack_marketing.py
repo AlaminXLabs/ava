@@ -1,0 +1,30 @@
+"""25 online business and marketing numbers."""
+from ..formulas import formulas
+
+formulas(globals(), "pack_marketing", "Online business numbers", "ads|marketing|customer|follower|বিজ্ঞাপন|মার্কেটিং|গ্রাহক|অর্ডার", {
+    "click_rate": lambda clicks=50, views=2000: clicks / views * 100,
+    "cost_per_click": lambda spend=500, clicks=100: spend / clicks,
+    "cost_per_thousand": lambda spend=500, views=20000: spend / views * 1000,
+    "conversion_rate": lambda orders=5, visitors=200: orders / visitors * 100,
+    "cost_per_order": lambda spend=1000, orders=8: spend / orders,
+    "ad_return": lambda revenue=5000, spend=1000: revenue / spend,
+    "ad_profit": lambda revenue=5000, goods_cost=2500, spend=1000: revenue - goods_cost - spend,
+    "average_order": lambda revenue=5000, orders=20: revenue / orders,
+    "customer_value": lambda order_value=250, orders_per_year=6, years=3: order_value * orders_per_year * years,
+    "value_to_cost": lambda customer_value=4500, acquire_cost=300: customer_value / acquire_cost,
+    "retention_rate": lambda at_end=90, gained=20, at_start=100: (at_end - gained) / at_start * 100,
+    "churn_rate": lambda lost=10, at_start=100: lost / at_start * 100,
+    "repeat_rate": lambda repeat_customers=30, customers=100: repeat_customers / customers * 100,
+    "return_rate": lambda returned=4, sold=100: returned / sold * 100,
+    "delivery_success": lambda delivered=95, sent=100: delivered / sent * 100,
+    "cod_net": lambda price=500, delivery=80, cod_percent=1: price - delivery - price * cod_percent / 100,
+    "failed_delivery_loss": lambda parcels=5, delivery=80, packing=20: parcels * (delivery + packing),
+    "engagement_rate": lambda reactions=120, followers=3000: reactions / followers * 100,
+    "follower_growth": lambda before=1000, after=1200: (after - before) / before * 100,
+    "open_rate": lambda opened=40, sent=200: opened / sent * 100,
+    "reply_rate": lambda replies=25, messages=100: replies / messages * 100,
+    "revenue_per_visitor": lambda revenue=5000, visitors=1000: revenue / visitors,
+    "price_with_fee": lambda want=1000, fee_percent=2: want / (1 - fee_percent / 100),
+    "discount_break_even": lambda margin_percent=40, discount_percent=10: discount_percent / (margin_percent - discount_percent) * 100,
+    "referral_factor": lambda invites=3, join_percent=20: invites * join_percent / 100,
+})

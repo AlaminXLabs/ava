@@ -205,7 +205,7 @@ class Gateway(object):
     def _public(self, m):
         from ..providers import pool
         if m.text.strip().lower() in ("/start", "/help"):
-            self._send(m.chat, "Hello! I am AVA. Send me a question.")
+            self._send(m.chat, "Hello! I am Padma. Send me a question.")
             return
         if m.text.strip().lower() == "/myid":
             self._send(m.chat, "Your id on %s: %s" % (self.ch.name, m.uid))
@@ -214,7 +214,7 @@ class Gateway(object):
             return
         key = "public:" + m.uid
         hist = self._history_for(key)[-20:]
-        msgs = [{"role": "system", "content": "You are AVA, a helpful AI chat assistant. "
+        msgs = [{"role": "system", "content": "You are Padma, a helpful AI chat assistant. "
                  "Reply in the user's language. You have no tools or private data."}]
         msgs += hist + [{"role": "user", "content": m.text}]
         answer = str(pool.make_chat_fn()(msgs))

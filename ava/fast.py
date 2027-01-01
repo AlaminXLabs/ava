@@ -14,7 +14,7 @@ ACTION = re.compile(
     r"remove|\blist\b|check|fix|update|publish|code|git|termux|phone|news|weather|today|price|latest|"
     r"remember|remind|do it|ফাইল|ফোল্ডার|চালা|কমান্ড|কর|দাও|দেও|বানা|খোঁজ|খুঁজ|পাঠা|খোল|মুছ|দেখা|লেখ|"
     r"লিখ|ইনস্টল|নামাও|আপলোড|খবর|আজ|আবহাওয়া|দাম|মনে", re.I)
-SHORT = ("You are AVA, an assistant made by AlaminXLabs. Answer in the user's language, "
+SHORT = ("You are Padma, an assistant made by AlaminXLabs. Answer in the user's language, "
          "in 1 to 3 short sentences, without markdown. If answering truly needs a tool, a file, "
          "the phone or fresh online facts, reply with exactly NEEDS_TOOLS and nothing else.")
 _local = threading.local()

@@ -316,3 +316,9 @@ def main():
         return cmd_ask(" ".join(a[1:]))
     print("Unknown command. Run: ava help")
     return 1
+
+
+# NICE_CHAT
+def cmd_chat():
+    from .chatui import cmd_chat as nice_chat
+    return nice_chat()

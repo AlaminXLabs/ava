@@ -139,3 +139,9 @@ _named_run = run
 
 def run(args, cwd=None):
     return _named_run(_fix_name(args), cwd)
+
+
+# TESTED_TOOLS
+import sys as _sys
+from .. import truth as _truth
+_truth.attach_maketool(_sys.modules[__name__])

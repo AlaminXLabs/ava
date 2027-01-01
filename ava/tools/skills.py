@@ -1,4 +1,4 @@
-"""Skills, Hermes-style: one folder per skill with a SKILL.md (frontmatter + steps),
+"""Skills: one folder per skill with a SKILL.md (frontmatter + steps),
 optional references/ templates/ scripts/ examples/ assets/. The model sees only a short
 index (name + description) and loads the rest on demand (progressive disclosure)."""
 import re
@@ -96,7 +96,7 @@ def _ava_meta(meta):
     md = meta.get("metadata")
     if not isinstance(md, dict):
         return {}
-    for key in ("ava", "hermes"):  # skills written for Hermes Agent work here too
+    for key in ("ava", "compat"):  # skills written for other agents work here too
         if isinstance(md.get(key), dict):
             return md[key]
     return {}
